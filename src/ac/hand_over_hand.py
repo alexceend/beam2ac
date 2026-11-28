@@ -72,7 +72,11 @@ class HandCycle:
 
     def state(self, deg: float) -> tuple[float, float, bool]:
         """(ángulo absoluto, fracción de despegue 0..1, agarrando)."""
-        tau = (deg + self.base - self.a_min) % self.period
+        # ``base`` viene de atan2 (−180..180): se lleva a la vuelta más cercana al tramo de agarre; si no, una
+        # mano derecha en −152° (= 208°, dentro de 140..225) salía girada y la pose central no era la del piloto
+        turns = round((self.base - (self.a_min + self.grip / 2)) / 360.0)
+        base = self.base - 360.0 * turns if turns else self.base
+        tau = (deg + base - self.a_min) % self.period
         if tau < self.grip:
             return self.a_min + tau, 0.0, True
         s = (tau - self.grip) / self.transfer
