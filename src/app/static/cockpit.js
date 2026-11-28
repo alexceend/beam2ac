@@ -190,7 +190,7 @@ async function main() {
     el("div", {}, el("button", { type: "button", onclick: () => save(false) }, "Guardar"),
       el("button", { className: "secondary", type: "button", onclick: () => { delete draft[sel]; dirty = true; select(sel); } }, "Restaurar este"),
       el("button", { className: "secondary", type: "button", onclick: () => { if (confirm("¿Restaurar todos los valores originales?")) save(true); } }, "Restaurar todo")),
-    D.model_has_wheel ? null : el("div", { className: "warn" }, "El modelo 3D se generó sin volante, así que no hay manos ni esqueleto que mostrar. ",
+    D.model_has_wheel ? "" : el("div", { className: "warn" }, "El modelo 3D se generó sin volante, así que no hay manos ni esqueleto que mostrar. ",
       el("button", { type: "button", onclick: () => parent.postMessage({ type: "cockpit-rebuild" }, location.origin) }, "Regenerar modelo 3D con volante")),
     ui.state, ui.head, ui.viewWarn, ui.msg,
     el("div", { hidden: GUIDED }, el("button", { className: "secondary", type: "button", onclick: () => { location.href = `/static/animation.html?project=${encodeURIComponent(PROJECT)}`; } }, "Animación de manos y piloto")),

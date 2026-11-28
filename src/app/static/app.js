@@ -121,12 +121,12 @@ async function select(target) {
     r.inputs && r.inputs.length ? table(["entrada", "hecho/atributo", "valor", "unidad", "tipo", "evidencia"],
       r.inputs.map((i) => [i.name, i.fact || i.attribute, i.value, i.unit, i.kind || i.status || "", refs(i.refs).join(" | ") + (i.note ? " · " + i.note : "")]))
       : el("p", { class: "muted" }, "—"),
-    r.transform && r.transform.id ? el("p", { class: "mono" }, `Transformación: ${r.transform.id} ${JSON.stringify(r.transform.params)} → ${r.transform.output_unit} ${r.transform.formula || ""}`) : null,
+    r.transform && r.transform.id ? el("p", { class: "mono" }, `Transformación: ${r.transform.id} ${JSON.stringify(r.transform.params)} → ${r.transform.output_unit} ${r.transform.formula || ""}`) : "",
     el("h4", {}, "Reglas descartadas"),
     r.rejected && r.rejected.length ? table(["regla", "motivo", "ámbito"], r.rejected.map((x) => [x.rule, x.reason, x.scope])) : el("p", { class: "muted" }, "—"),
     r.alternatives && r.alternatives.length ? el("div", {}, el("h4", {}, "Alternativas"),
-      table(["regla", "valor", "nota"], r.alternatives.map((a) => [a.rule, a.value, a.note || a.scope || ""]))) : null,
-    r.promotion && r.promotion.why ? el("p", { class: "muted" }, `Ampliación de ámbito: ${r.promotion.family_scope_eligible ? "cumpliría" : "no cumple"} el plan §6.1 — ${r.promotion.why} (no se aplica)`) : null,
+      table(["regla", "valor", "nota"], r.alternatives.map((a) => [a.rule, a.value, a.note || a.scope || ""]))) : "",
+    r.promotion && r.promotion.why ? el("p", { class: "muted" }, `Ampliación de ámbito: ${r.promotion.family_scope_eligible ? "cumpliría" : "no cumple"} el plan §6.1 — ${r.promotion.why} (no se aplica)`) : "",
     el("h4", {}, "Candidatos medidos (fase 5, no aplicados)"), candidates(d.candidates),
     el("h4", {}, `Referencias de Assetto Corsa (${d.ac_references_total} contenidos independientes)`),
     d.ac_references.length ? table(["valor", "coches", "origen"], d.ac_references.map((g) => [g.value, `${g.cars.length}: ${g.cars.slice(0, 4).join(", ")}${g.cars.length > 4 ? "…" : ""}`, g.origins.join(", ")]))
