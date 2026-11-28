@@ -360,6 +360,17 @@ for _axle in ("FRONT", "REAR"):
 # G2.30: sin curva de potencia el motor no tiene par (el validador del paquete ya lo
 # daba por error)
 ZERO_IS_WRONG_KEYS["ac:power.lut"] = "sin power.lut el motor no tiene curva de par"
+# sin [ENGINE_DATA] el coche se queda al corte y no avanza (cuatro exportaciones 38022, prueba en AC 2026-11-28)
+ZERO_IS_WRONG_KEYS.update(
+    {
+        f"ac:engine.ini/ENGINE_DATA/{k}": f"AC no tendría {what} del motor"
+        for k, what in (
+            ("INERTIA", "la inercia"),
+            ("LIMITER", "el corte"),
+            ("MINIMUM", "el ralentí"),
+        )
+    }
+)
 SCTM_KEYS = ("DY_REF", "LS_EXPX", "LS_EXPY", "CX_MULT")
 
 
@@ -1028,7 +1039,12 @@ def collect(
         )
     driver_files: dict[str, bytes] = {}
     if options.get("local_driver"):
-        from .local_driver import LocalDriverError, hips_only_files, local_driver_files
+        from .local_driver import (
+            LocalDriverError,
+            hips_only_files,
+            local_driver_files,
+            profile_wheel_mounted,
+        )
 
         try:
             if model is None or model_dir is None:
@@ -1039,7 +1055,7 @@ def collect(
             from .anim_preview import for_project as anim_for_project
 
             anim = anim_for_project(project).get("edits") or None
-            if (model.get("profile") or {}).get("path"):
+            if profile_wheel_mounted(model):
                 driver_files, drep = local_driver_files(
                     model_dir,
                     model,
@@ -1431,6 +1447,8 @@ def collect(
         f"Convertido con beam2ac desde BeamNG ({ctx['vehicle']}). Validación solo "
         "estructural; sin probar en el juego. Revisa la licencia del original."
     )
+    # sin marca, Content Manager marca el coche con un aviso; la del usuario (detalles) la sustituye después
+    ui["brand"] = ui.get("brand") or "beam2ac"
     from . import details as car_details
 
     user_details = car_details.load(

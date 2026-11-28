@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 import tempfile
 import zipfile
@@ -238,7 +239,11 @@ def build_model(
     """Construye el modelo en ``out`` (carpeta de la etapa). Ver el docstring."""
     from src.ac import cockpit_config
     from src.ac.assemble import materials_json, write_collider
-    from src.ac.collider_profile import write_profile_collider
+    from src.ac.collider_profile import (
+        ColliderProfileError,
+        write_generic_collider,
+        write_profile_collider,
+    )
     from src.ac.kn5_materials import (
         diffuse_sources,
         load_materials,
@@ -420,6 +425,7 @@ def build_model(
                     current,
                     cockpit_config.driver_eyes(resolved, offset_ac).eyes_ac,
                     chosen,
+                    wheel_override.get("extra_materials") or (),
                 )
                 report["steering_wheel"] = rig_steering_wheel(current, dst, wheel)
                 report["steering_wheel"]["detected"] = wheel["detected"]
@@ -476,8 +482,29 @@ def build_model(
                 )
             except LightsError as exc:
                 if not generic_lights:
-                    raise ModelError(f"luces: {exc}") from None
-                warn(f"luces sin generar (perfil generado): {exc}")
+                    # otra exportación del mismo coche: el perfil no encaja y no manda; se usa el camino genérico
+                    warn(
+                        f"el perfil de luces no encaja con este modelo ({exc}); se generan desde el glowMap"
+                    )
+                    generic_lights = True
+                    try:
+                        funcs = light_functions(
+                            resolved, [], (options or {}).get("lights")
+                        )
+                        lights_res = apply_lights(
+                            current.read_bytes(),
+                            funcs,
+                            load_materials(mj),
+                            {
+                                "expected_count": len(funcs),
+                                "source_mesh_name": None,
+                                "interior_z": [1e9, -1e9],
+                            },
+                        )
+                    except LightsError as again:
+                        warn(f"luces sin generar (perfil generado): {again}")
+                else:
+                    warn(f"luces sin generar (perfil generado): {exc}")
         if lights_res is not None:
             dst = ensure_safe_output_path(out / "_stages" / f"lights_{MODEL_KN5}")
             dst.write_bytes(lights_res.kn5)
@@ -511,8 +538,23 @@ def build_model(
             )
             report["collider"].pop("source_kn5", None)  # ruta: no reproducible
         else:
-            report["collider"] = write_collider(tplan, collider)
-            warn("collider = caja envolvente de la carrocería (sin perfil)")
+            body = max(
+                (o for o in tplan.objects if o.parent is None),
+                key=lambda o: math.prod(
+                    hi - lo for lo, hi in zip(o.bbox_beamng[0], o.bbox_beamng[1])
+                ),
+                default=None,
+            )
+            try:
+                if body is None:
+                    raise ColliderProfileError("sin mallas en la raíz")
+                report["collider"] = write_generic_collider(
+                    base_kn5, collider, body.name
+                )
+                warn("collider = perfil lateral genérico de la carrocería (sin perfil)")
+            except (ColliderProfileError, ValueError) as exc:
+                report["collider"] = write_collider(tplan, collider)
+                warn(f"collider = caja envolvente de la carrocería ({exc})")
 
         # 5. CSP: materiales a doble cara (+ secciones de luces)
         ext = ""

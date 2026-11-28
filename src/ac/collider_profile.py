@@ -108,6 +108,59 @@ def stations_from_points(
     return half, stations, stats
 
 
+# partes que no forman la carrocería: ruedas, suspensión, volante y cabina (nombres de AC, comunes a todos)
+GENERIC_EXCLUDE = ["WHEEL_", "SUSP_", "STEER_", "COCKPIT_"]
+FLOOR_MIN = 0.22  # m sobre el suelo bajo la batalla (el Celica de Kunos: 0,22)
+OVERHANG_MIN = 0.32  # m en los extremos: ángulo de ataque, para no clavar las esquinas
+ROOF_GAP = 0.10
+
+
+def generic_stations(
+    body: list[Vec3], rest: list[Vec3], front: Vec3, rear: Vec3
+) -> tuple[float, list[tuple[float, float, float]], dict[str, Any]]:
+    """Perfil lateral para cualquier coche: cortes en los bordes de las ruedas (centros ``front``/``rear`` en
+    mundo, radio = altura del centro, suelo y = 0) y fondo elevado para que la caja no toque el asfalto.
+    """
+    zmin = min(v[2] for v in rest)
+    zmax = max(v[2] for v in rest)
+    cuts: list[float] = []
+    for z in sorted(w[2] + s * w[1] for w in (rear, front) for s in (-1, 1)):
+        if zmin + 0.05 < z < zmax - 0.05 and (not cuts or z - cuts[-1] > 0.05):
+            cuts.append(z)
+    half, stations, stats = stations_from_points(body, rest, cuts)
+    out = []
+    for z, low, top in stations:
+        inside = rear[2] - rear[1] <= z <= front[2] + front[1]
+        edge = z in (stations[0][0], stations[-1][0])
+        floor = max(low, OVERHANG_MIN if edge or not inside else FLOOR_MIN)
+        out.append((z, floor, max(top, floor + ROOF_GAP)))
+    return half, out, stats
+
+
+def write_generic_collider(
+    base_kn5: Path, path: Path, body_mesh: str
+) -> dict[str, Any]:
+    kn5 = read_kn5(base_kn5)
+    body, rest = body_points(kn5, body_mesh, GENERIC_EXCLUDE)
+    wheels = {n.name: n.translation for n in kn5.nodes if n.name.startswith("WHEEL_")}
+    try:
+        front, rear = wheels["WHEEL_LF"], wheels["WHEEL_LR"]
+    except KeyError as exc:
+        raise ColliderProfileError(f"sin el nodo {exc}") from None
+    half, stations, stats = generic_stations(body, rest, front, rear)
+    mesh = profile_prism_mesh("GEO_collider", stations, half)
+    write_simple_kn5(path, [mesh], [("GL", "GL")], root="collider")
+    return {
+        "method": "perfil lateral genérico: cortes en las ruedas y fondo elevado",
+        "source_object": body_mesh,
+        "half_width": half,
+        "stations": stations,
+        "triangles": len(mesh.indices) // 3,
+        **stats,
+        "status": "derivado de la geometría; sin validar en el juego",
+    }
+
+
 def write_profile_collider(
     base_kn5: Path, path: Path, profile: dict[str, Any]
 ) -> dict[str, Any]:
