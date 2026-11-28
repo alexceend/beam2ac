@@ -123,6 +123,16 @@ def generic_profile(steer: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def profile_wheel_mounted(model: dict[str, Any]) -> bool:
+    """¿El volante montado es el del perfil del vehículo? Un perfil que no encaja con la exportación (otra malla)
+    no manda: el coche sigue el camino genérico. El informe del volante detectado lleva ``detected``.
+    """
+    wheel = model.get("steering_wheel")
+    return bool(
+        (model.get("profile") or {}).get("path") and wheel and "detected" not in wheel
+    )
+
+
 def local_driver_files(
     model_dir: Path,
     model: dict[str, Any],

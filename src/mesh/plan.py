@@ -38,7 +38,15 @@ from src.jbeam import ResolvedConfig, parse_table
 from src.safe_paths import ensure_safe_output_path
 
 from .dae import DaeFile, bounds
-from .flexbody import Matrix4, Vec3, apply, collect_flexbodies, flexbody_matrix
+from .flexbody import (
+    Matrix4,
+    Vec3,
+    apply,
+    collect_flexbodies,
+    collect_steering_props,
+    flexbody_matrix,
+    prop_matrix,
+)
 
 PLAN_VERSION = 1
 
@@ -191,13 +199,37 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
     objects: list[PlanObject] = []
     used: dict[str, int] = {}
     final_names: set[str] = set()
-    for fb in collect_flexbodies(resolved):
+    items = []  # (flexbody o prop, matriz ya calculada | None)
+    flexbodies = collect_flexbodies(resolved)
+    items += [(fb, None) for fb in flexbodies]
+    for prop in collect_steering_props(resolved):
+        if prop.mesh not in mesh_index or any(f.mesh == prop.mesh for f in flexbodies):
+            continue
+        dae = mesh_index[prop.mesh][1]
+        frame = [nodes.get(i) for i in (prop.ref, prop.x_node, prop.y_node)]
+        m = None
+        if prop.supported and all(frame):
+            m = prop_matrix(
+                *(n.pos for n in frame),
+                dae.nodes[prop.mesh].matrix,
+                dae.unit_meter,
+            )
+        if m is None:
+            issues.append(
+                f"'{prop.mesh}': volante como prop con giro/traslación base o nodos no válidos "
+                "(colocación no verificada): no se exporta"
+            )
+            continue
+        items.append((prop, m))
+    for fb, m in items:
         if fb.mesh not in mesh_index:
             raise MeshPlanError(
                 f"malla '{fb.mesh}' de '{fb.part}' no está en ningún DAE"
             )
         path, dae = mesh_index[fb.mesh]
-        m = flexbody_matrix(fb, dae.unit_meter)
+        groups_of = getattr(fb, "groups", ())  # un prop no pertenece a ningún grupo
+        if m is None:
+            m = flexbody_matrix(fb, dae.unit_meter)
         geom = dae.geometry_for_node(fb.mesh)
         pts = [apply(m, p) for p in geom.positions]
         lo, hi = bounds(pts)
@@ -218,12 +250,12 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
                 "el constructor de KN5 sustituye las normales no finitas por la de la cara y "
                 "verify_kn5 comprueba que el KN5 no tenga ninguna"
             )
-        spinning = [w for w in ac_name if groups.get(w, set()) & set(fb.groups)]
+        spinning = [w for w in ac_name if groups.get(w, set()) & set(groups_of)]
         if len(spinning) > 1:
             raise MeshPlanError(f"'{fb.mesh}' ligada a varias ruedas: {spinning}")
         if spinning:
             parent = f"WHEEL_{ac_name[spinning[0]]}"
-            reason = f"grupos {list(fb.groups)} incluyen los de la rueda {spinning[0]}"
+            reason = f"grupos {list(groups_of)} incluyen los de la rueda {spinning[0]}"
         else:
             inside = [
                 w
@@ -258,7 +290,7 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
                 fb.mesh,
                 path,
                 fb.part,
-                list(fb.groups),
+                list(groups_of),
                 m,
                 parent,
                 reason,

@@ -34,6 +34,8 @@ BALL = 1.1  # m alrededor de los ojos donde se busca el aro
 AXIAL = 0.10
 RADIAL_MARGIN = 1.08
 WHOLE, PART = 0.98, 0.50
+EXTRA_AXIAL = 0.15  # m: centro de una pieza del volante respecto al plano del aro (salpicadero: ~0,2)
+EXTRA_REACH = 2.0  # × radio del aro: más grande que esto no es una pieza del volante
 NOMINAL = 0.6  # m: distancia ojos–centro del volante habitual (Eagle 0,46; Ibiza 0,87)
 
 
@@ -66,11 +68,16 @@ def list_materials(kn5: Path, eyes: tuple[float, float, float]) -> list[dict[str
 
 
 def detect_steering_wheel(
-    kn5: Path, eyes: tuple[float, float, float], rim_material: str | None = None
+    kn5: Path,
+    eyes: tuple[float, float, float],
+    rim_material: str | None = None,
+    extra_materials: tuple[str, ...] | list[str] = (),
 ) -> dict[str, Any]:
     """Perfil ``steering_wheel`` (formato de ``rig_steering_wheel``) más ``detected``; ``ValueError`` si no
     hay un volante identificable (nunca se inventa uno). Con ``rim_material`` (elección del usuario) ese
     material es el aro y no se aplican los criterios de forma: solo se mide su marco y el volumen.
+    ``extra_materials`` (elección del usuario): piezas que además giran, siempre enteras. Solo valen las de
+    ``detected.joinable``: una sola malla bajo el padre del aro, centrada en el volante y de su tamaño.
     """
     data = Path(kn5).read_bytes()
     k = read_kn5(Path(kn5))
@@ -148,10 +155,12 @@ def detect_steering_wheel(
         return r <= RADIAL_MARGIN * big_r and abs(ax) <= AXIAL
 
     move, splits, ignored = [], [], []
+    near: dict[str, list] = {}  # material bajo el padre del aro → sus mallas
     for name, par, v in meshes:
         if par != parent:
             continue
         n_in = sum(1 for q in v if inside(q))
+        near.setdefault(name, []).append(v)
         frac = n_in / len(v)
         if name == rim or frac >= WHOLE:
             move.append(name)
@@ -159,6 +168,32 @@ def detect_steering_wheel(
             splits.append(name)
         elif n_in:
             ignored.append({"material": name, "inside": n_in, "of": len(v)})
+
+    def centred(v):
+        """Distancia al centro del aro si la pieza está centrada en el volante y no lo desborda."""
+        g = [sum(q[i] for q in v) / len(v) for i in range(3)]
+        d = [g[i] - c[i] for i in range(3)]
+        ax = sum(d[i] * z[i] for i in range(3))
+        r = math.sqrt(max(0.0, sum(x * x for x in d) - ax * ax))
+        fits = max(math.dist(q, c) for q in v) <= EXTRA_REACH * big_r
+        return (
+            math.dist(g, c) if r <= big_r and abs(ax) <= EXTRA_AXIAL and fits else None
+        )
+
+    joinable = sorted(
+        (m for m, vs in near.items() if len(vs) == 1 and centred(vs[0]) is not None),
+        key=lambda m: centred(near[m][0]),
+    )
+    for m in extra_materials:
+        if m == rim or m in move:
+            continue
+        if m not in joinable:
+            raise ValueError(
+                f"{m!r} no se puede unir al volante: no es una pieza suelta centrada en el aro"
+            )
+        splits = [x for x in splits if x != m]
+        move.append(m)
+        ignored = [i for i in ignored if i["material"] != m]
     slug = "".join(ch if ch.isalnum() else "_" for ch in parent)
     return {
         "parent_mesh": parent,
@@ -185,5 +220,6 @@ def detect_steering_wheel(
                 {"material": x[1], "distance_to_nominal": x[0]} for x in cands
             ],
             "ignored_partial": ignored,
+            "joinable": joinable,
         },
     }

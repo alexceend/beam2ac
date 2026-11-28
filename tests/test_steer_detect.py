@@ -42,6 +42,21 @@ class TestEagleWheel(unittest.TestCase):
         with self.assertRaises(ValueError):
             detect_steering_wheel(KN5, EYES, "no_existe")
 
+    def test_extra_parts_chosen_by_user(self) -> None:
+        rim = "material_93_m_alcantara_inst1_inst_c27b2"
+        metal = "material_92_m_metal_c27b2"  # radios: en automático giran en parte
+        w = detect_steering_wheel(KN5, EYES, rim, [metal])
+        self.assertIn(metal, w["move_materials"])  # elegida: gira entera
+        self.assertEqual(w["splits"], [])
+        for bad in (  # ni una luna ni el salpicadero son parte del volante
+            "no_existe",
+            "material_103_mi_carwindows_transparent_c27b2",
+            "material_114_mi_dash_blanc_emissive_c27b2",
+        ):
+            self.assertNotIn(bad, w["detected"]["joinable"])
+            with self.assertRaises(ValueError):
+                detect_steering_wheel(KN5, EYES, rim, [bad])
+
     def test_material_list_puts_likely_first(self) -> None:
         from src.ac.steer_detect import list_materials
 

@@ -29,7 +29,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.extract.nodes import UnsupportedGeometry
-from src.jbeam import ResolvedConfig, evaluate, parse_table
+from src.jbeam import (
+    ExpressionError,
+    ResolvedConfig,
+    TableFormatError,
+    evaluate,
+    parse_table,
+)
 
 Vec3 = tuple[float, float, float]
 Matrix4 = tuple[tuple[float, float, float, float], ...]  # fila a fila
@@ -103,6 +109,89 @@ def collect_flexbodies(resolved: ResolvedConfig) -> list[Flexbody]:
                 )
             )
     return out
+
+
+@dataclass(frozen=True)
+class SteeringProp:
+    """Malla del volante que algunas exportaciones colocan como ``prop`` (``func`` «steering»), no como flexbody."""
+
+    part: str
+    mesh: str
+    ref: str
+    x_node: str
+    y_node: str
+    supported: bool  # sin giro ni traslación base (lo único verificado)
+
+
+def collect_steering_props(resolved: ResolvedConfig) -> list[SteeringProp]:
+    variables = resolved.variable_values()
+
+    def zero(v: Any) -> bool:
+        try:
+            return v is None or (
+                isinstance(v, dict)
+                and all(evaluate(c, variables) in (0, 0.0) for c in v.values())
+            )
+        except ExpressionError:
+            return False
+
+    out = []
+    for active in resolved.active:
+        section = active.part.data.get("props")
+        if section is None:
+            continue
+        try:
+            rows = parse_table(section).rows
+        except TableFormatError:
+            continue  # «props» ilegible: no aporta volante, pero no impide el modelo
+        for row in rows:
+            if row.get("func") != "steering":
+                continue
+            ids = [row.get(k) for k in ("mesh", "idRef:", "idX:", "idY:")]
+            if not all(isinstance(i, str) for i in ids):
+                continue
+            base = ("baseRotation", "translation", "baseTranslation")
+            plain = all(zero(row.inline.get(k, row.get(k))) for k in base)
+            out.append(SteeringProp(active.name, *ids, supported=plain))
+    return out
+
+
+def prop_matrix(
+    ref: Vec3, x_node: Vec3, y_node: Vec3, node_matrix, unit_meter: float
+) -> Matrix4 | None:
+    """Matriz de DAE a coordenadas BeamNG de un prop, o ``None`` si sus ejes no son perpendiculares.
+
+        p = ref + [X | Z×X | Z] · (M_nodo · v) · unit,   X = unit(idX − idRef), Z = unit(idY − idRef)
+
+    ``M_nodo`` = matriz del nodo del DAE (puede llevar escala: 1,956 en el eje Y del Ibiza). Verificado contra la
+    exportación del mismo coche con el volante como flexbody (error máximo 0,09 mm).
+    """
+
+    def axis(to: Vec3) -> list[float]:
+        d = [to[i] - ref[i] for i in range(3)]
+        n = math.hypot(*d)
+        return [c / n for c in d] if n > 1e-6 else [0.0, 0.0, 0.0]
+
+    x, z = axis(x_node), axis(y_node)
+    if abs(sum(a * b for a, b in zip(x, z))) > 1e-3 or not any(x) or not any(z):
+        return None
+    y = [
+        z[1] * x[2] - z[2] * x[1],
+        z[2] * x[0] - z[0] * x[2],
+        z[0] * x[1] - z[1] * x[0],
+    ]
+    m = node_matrix or (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+    rows = []
+    for i in range(3):
+        frame = (x[i], y[i], z[i])
+        row = [
+            unit_meter * sum(frame[k] * m[4 * k + j] for k in range(3))
+            for j in range(4)
+        ]
+        row[3] += ref[i]  # la traslación del nodo va en unidades del DAE
+        rows.append(tuple(row))
+    rows.append((0.0, 0.0, 0.0, 1.0))
+    return tuple(rows)  # type: ignore[return-value]
 
 
 def _mm(a, b):
