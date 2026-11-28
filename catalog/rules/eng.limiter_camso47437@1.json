@@ -1,0 +1,178 @@
+{
+ "schema": "beam2ac.rule/2",
+ "id": "eng.limiter_camso47437",
+ "version": 1,
+ "target": "ac:engine.ini/ENGINE_DATA/LIMITER",
+ "kind": "computed",
+ "transform": {
+  "id": "identity",
+  "params": {},
+  "input_units": {
+   "x": "rpm"
+  },
+  "output_unit": "rpm",
+  "formula": ""
+ },
+ "scope": {
+  "level": "family",
+  "vehicle": "",
+  "variant": "",
+  "family": "automation_export",
+  "conditions": []
+ },
+ "status": "provisional",
+ "inputs": {
+  "x": "ir.engine.speed_ceiling"
+ },
+ "conditions": [
+  {
+   "fact": "ir.engine.device_type",
+   "op": "eq",
+   "value": "camsoEngine"
+  },
+  {
+   "fact": "ir.formats.code_versions.camsoEngine",
+   "op": "eq",
+   "value": "47437d5c0ef36243e4f9edf9409a23dc280d798d9cbb2543f62648ee234b14ed"
+  },
+  {
+   "fact": "ir.engine.rev_limiter_mode",
+   "op": "in",
+   "value": [
+    "activo",
+    "independiente_del_conflicto"
+   ]
+  }
+ ],
+ "applies_when": [],
+ "exceptions": [],
+ "incompatible_with": [],
+ "assumptions": [
+  "LIMITER ≈ techo de rpm derivado del Lua (hipótesis de equivalencia del generador)"
+ ],
+ "open_issues": [],
+ "source_doc": [
+  {
+   "type": "code",
+   "path": "src/extract/engine_camso.py",
+   "locator": "camsoEngine.lua citado por línea",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/motor.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/beamng_to_assetto_engine_mapping.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "sample_beamng/vehicles/seat_ibiza_acfr/lua/powertrain/camsoEngine.lua",
+   "locator": "versión 47437d5c",
+   "sha256": "47437d5c0ef36243e4f9edf9409a23dc280d798d9cbb2543f62648ee234b14ed",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "samples_beamng/<autor>_sucette_poubelle/vehicles/sucette_poubelle/lua/powertrain/camsoEngine.lua",
+   "locator": "versión 91392d70 (diff de 1 línea, l. 725)",
+   "sha256": "91392d703ac3d54a9c45dfa2fb6ba7ef1f87aa6df6c1e4e95f61a3763f8de8bb",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/catalogo_motor_awd_vmax_2026-10-30.md",
+   "locator": "§1",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "src/ir/legacy_facts.py",
+   "locator": "ir_facts: mismo parámetro que bng.code.camsoEngine_sha256, bng.engine.device_type, bng.engine.rev_limiter, bng.engine.rpm_ceiling",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "target_doc": [
+  {
+   "type": "doc",
+   "path": "sample_assetto/data/engine.ini",
+   "locator": "comentarios de Kunos",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/motor.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/beamng_to_assetto_engine_mapping.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "evidence": [
+  {
+   "type": "report",
+   "path": "docs/research/motor.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "output/spicy_mandala/attribute_inventory_2026-10-25/run3/inventory.json",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/catalogo_motor_awd_vmax_2026-10-30.md",
+   "locator": "§1 ac:engine.ini/ENGINE_DATA/LIMITER",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/g2_reglas_ir_2026-10-30.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "output/test_ac_2026-11-28/validacion.md",
+   "locator": "comparación susui_espol_vtec (40340) y rune_susui_espol_vtec (38022)",
+   "sha256": "",
+   "note": "sin validar aún en el juego"
+  }
+ ],
+ "validations": [],
+ "supersedes": "",
+ "history": [
+  {
+   "date": "2026-11-28",
+   "author": "claude (autorizado por el usuario: «Hazlo»)",
+   "action": "create",
+   "reason": "Lua 47437d5c y 91392d70 difieren solo en el índice del mapa de acelerador; las líneas de ralentí, corte e inercia son idénticas. El mismo coche exportado en ambas versiones da los mismos valores",
+   "status_from": "",
+   "status_to": "provisional"
+  }
+ ],
+ "notes": "derivada de eng.limiter_camso91392@2 (familia); la regla de vehículo del Ibiza no cambia"
+}
