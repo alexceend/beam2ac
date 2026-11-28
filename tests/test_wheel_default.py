@@ -45,6 +45,20 @@ class TestWheelDefault(unittest.TestCase):
             self.assertEqual(json.loads(f.read_text("utf-8")), {"enabled": True})
 
 
+class TestWriteWheel(unittest.TestCase):
+    def test_keep_preserves_rim_and_extra_parts(self) -> None:
+        from src.app.workspace import _write_wheel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "steering_wheel.json"
+            _write_wheel(f, "aro", extra=["radios"])
+            _write_wheel(f, None, keep=True)
+            data = json.loads(f.read_text(encoding="utf-8"))
+            self.assertEqual(data["extra_materials"], ["radios"])
+            _write_wheel(f, None)  # «automático»: sin aro ni piezas
+            self.assertEqual(json.loads(f.read_text("utf-8")), {"enabled": True})
+
+
 if __name__ == "__main__":
     unittest.main()
 

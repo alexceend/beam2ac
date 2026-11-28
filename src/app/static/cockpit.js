@@ -6,6 +6,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 
 const PROJECT = new URLSearchParams(location.search).get("project");
+const GUIDED = new URLSearchParams(location.search).has("guided");  // dentro de la conversión guiada: sin saltar de editor
 const side = document.getElementById("side"), view = document.getElementById("view");
 const ITEMS = [
   ["driver_eyes", "Ojos / cámara interior (DRIVEREYES)", 0xffaa00],
@@ -192,7 +193,7 @@ async function main() {
     D.model_has_wheel ? null : el("div", { className: "warn" }, "El modelo 3D se generó sin volante, así que no hay manos ni esqueleto que mostrar. ",
       el("button", { type: "button", onclick: () => parent.postMessage({ type: "cockpit-rebuild" }, location.origin) }, "Regenerar modelo 3D con volante")),
     ui.state, ui.head, ui.viewWarn, ui.msg,
-    el("div", {}, el("button", { className: "secondary", type: "button", onclick: () => { location.href = `/static/animation.html?project=${encodeURIComponent(PROJECT)}`; } }, "Animación de manos y piloto")),
+    el("div", { hidden: GUIDED }, el("button", { className: "secondary", type: "button", onclick: () => { location.href = `/static/animation.html?project=${encodeURIComponent(PROJECT)}`; } }, "Animación de manos y piloto")),
     el("h3", {}, "Piloto"),
     ui.skelNote, el("div", { className: "muted" }, "Caderas originales: " + D.hips_rule));
 
@@ -203,7 +204,7 @@ async function main() {
     if (viewMode === "orbit") orbit.update();
     else { const p = cur(viewMode); camera.position.set(...p); camera.lookAt(p[0], p[1], p[2] + 1); }
     renderer.render(scene, camera); requestAnimationFrame(loop); })();
-  window.__cockpit = { ready: true, triangles: ni / 3, select, draft: () => draft, save,
+  window.__cockpit = { ready: true, triangles: ni / 3, select, draft: () => draft, save, isDirty: () => dirty,
     snapshot: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/png"); } };
 }
 main().catch((e) => { side.textContent = "Error: " + e.message; window.__cockpit = { ready: false, error: String(e) }; });

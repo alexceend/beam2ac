@@ -189,7 +189,7 @@ function mini3d(T, canvas) {
 }
 // Elegir un material haciendo clic en la vista 3D: GET /api/material_triangles da el material de cada triángulo.
 // Los clics repetidos en el mismo punto recorren los materiales que cruza el rayo (de fuera hacia dentro).
-async function enableMaterialPick(T, view, mesh, pid, current, choose) {
+async function enableMaterialPick(T, view, mesh, pid, current, choose, only = () => true) {
   const buf = await window.b2aGeo(`/api/material_triangles?project=${encodeURIComponent(pid)}`);
   const hl = new Uint32Array(buf, 0, 1)[0];
   const names = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))).names;
@@ -197,7 +197,7 @@ async function enableMaterialPick(T, view, mesh, pid, current, choose) {
   view.pickMesh = mesh;
   view.onPick = (faces) => {
     const seq = [];
-    for (const f of faces) { const n = names[tri[f]]; if (n && !seq.includes(n)) seq.push(n); }
+    for (const f of faces) { const n = names[tri[f]]; if (n && !seq.includes(n) && only(n)) seq.push(n); }
     if (!seq.length) return;
     const i = seq.indexOf(current());
     choose(seq[(i + 1) % seq.length]);
@@ -249,32 +249,41 @@ async function lightsDialog() {
         } }, f ? "✕ Quitar" : "Restaurar"));
     });
     list.replaceChildren(...(rows.length ? rows : [el("p", { class: "muted small" }, "Sin luces: añade al menos los faros y las luces traseras.")]));
+    showMat();
   };
   const add = () => {
     if (!sel.value) return;
     draft[sel.value] = fn.value; renderList(); say(`Añadida: ${sel.value}. Pulsa «Guardar» para aplicarla.`, "ok");
   };
   sel.addEventListener("change", () => showMat());
-  const cvA = el("canvas", { class: "steerview", title: "Coche: el material elegido en rojo. Clic = elegir material (clics repetidos van a las capas de dentro)" }), cvB = el("canvas", { class: "steerview", title: "Solo el material elegido" });
-  let T, A, B, partA, partB, reqId = 0;
+  const cvA = el("canvas", { class: "steerview", title: "Coche: en rojo el material que estás viendo, en verde las luces de la lista. Clic = elegir material (clics repetidos van a las capas de dentro)" }), cvB = el("canvas", { class: "steerview", title: "Solo el material elegido" });
+  let T, A, B, shown = [], reqId = 0;
+  // sobre el coche: en rojo el material que se está viendo y en verde el resto de luces de la lista
   const showMat = async () => {
     if (!A) return;
-    const id = ++reqId;
-    for (const o of [partA, partB]) if (o) { o.parent.remove(o); o.geometry.dispose(); }
-    partA = partB = null;
-    try {
-      const g = await fetchGeo(T, `/api/steering_geometry?project=${encodeURIComponent(pid)}&material=${encodeURIComponent(sel.value)}`);
-      if (id !== reqId) return;
-      partA = new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xff0a28, side: T.DoubleSide, depthTest: false })); partA.renderOrder = 2; A.sc.add(partA);
-      partB = new T.Mesh(g.clone(), new T.MeshStandardMaterial({ color: 0xcdd6f4, side: T.DoubleSide })); B.sc.add(partB); B.frame(g);
-    } catch (e) { say(e.message, "warn"); }
+    const id = ++reqId, seen = sel.value;
+    const wanted = [...new Set([...info.materials.map((m) => m.material).filter(eff), seen])];
+    const geo = (name) => fetchGeo(T, `/api/steering_geometry?project=${encodeURIComponent(pid)}&material=${encodeURIComponent(name)}`)
+      .catch((e) => { say(e.message, "warn"); return null; });
+    const geos = await Promise.all(wanted.map(geo));
+    if (id !== reqId) return;
+    for (const o of shown) { o.parent.remove(o); o.geometry.dispose(); }
+    shown = [];
+    wanted.forEach((name, i) => {
+      const g = geos[i];
+      if (!g) return;
+      const a = new T.Mesh(g, new T.MeshBasicMaterial({ color: name === seen ? 0xff0a28 : 0x22d34a, side: T.DoubleSide, depthTest: false, transparent: true }));
+      a.renderOrder = name === seen ? 3 : 2; A.sc.add(a); shown.push(a);
+      if (name !== seen) return;
+      const b = new T.Mesh(g.clone(), new T.MeshStandardMaterial({ color: 0xcdd6f4, side: T.DoubleSide })); B.sc.add(b); shown.push(b); B.frame(g);
+    });
     A.draw(); B.draw();
   };
   const save = async () => {
     try { await api("/api/lights", { project: pid, lights: draft }); say("Guardado: se aplica en la próxima exportación (el modelo se reconstruye).", "ok"); }
     catch (e) { say(e.message, "warn"); }
   };
-  dlg.replaceChildren(
+  dlg.replaceChildren(...[
     el("h3", {}, "Luces"),
     el("p", { class: "muted small" }, "El conversor lee qué materiales son luces del «glowMap» de BeamNG. Si no detecta alguna (o se equivoca), añádela o quítala en la lista. Para elegir un material haz clic sobre él en la vista 3D (clics repetidos en el mismo punto pasan a las piezas de debajo) o búscalo en el desplegable. Los faros y las luces traseras se encienden con las luces de AC; el freno con el pedal; marcha atrás e intermitentes necesitan Custom Shaders Patch. Sin probar en el juego: ajusta el brillo en Assetto Corsa."),
     info.has_profile ? el("div", { class: "notice warning" }, "Este coche tiene perfil propio (luces validadas): tu elección se ignora al exportar.") : null,
@@ -284,9 +293,9 @@ async function lightsDialog() {
     el("p", { class: "small" }, el("strong", {}, "Añadir una luz:")),
     el("div", { class: "actions" }, sel, fn, el("button", { type: "button", class: "secondary", onclick: add }, "＋ Añadir a la lista")),
     el("div", { class: "steerviews" }, cvA, cvB),
-    el("p", { class: "muted small" }, "Izquierda: el coche con el material elegido en rojo. Derecha: solo ese material. Arrastra para girar, rueda para acercar."),
+    el("p", { class: "muted small" }, "Izquierda: en rojo el material que estás viendo («Ver») y en verde las demás luces de la lista. Derecha: solo el material en rojo. Arrastra para girar, rueda para acercar."),
     msg,
-    el("div", { class: "actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Guardar"), el("button", { class: "secondary", type: "button", onclick: close }, "Cerrar")));
+    el("div", { class: "actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Guardar"), el("button", { class: "secondary", type: "button", onclick: close }, "Cerrar"))].filter(Boolean));  // replaceChildren escribiría «null»
   renderList();
   try {
     T = await loadThree(); A = mini3d(T, cvA); B = mini3d(T, cvB);
@@ -297,9 +306,10 @@ async function lightsDialog() {
     await showMat();
   } catch (e) { say("Vista 3D no disponible: " + e.message, "warn"); }
 }
-async function steeringDialog() {
+async function steeringDialog(onClose) {
   const pid = CURRENT;
   const dlg = el("dialog", { class: "massdlg" });
+  if (onClose) dlg.addEventListener("close", onClose);
   const close = () => { dlg.close(); dlg.remove(); };
   const msg = el("p", { class: "small" });
   const sel = el("select", { "aria-label": "Material del aro del volante" });
@@ -317,24 +327,50 @@ async function steeringDialog() {
   catch (e) { dlg.replaceChildren(el("h3", {}, "Volante (STEER_HR)"), el("div", { class: "notice err" }, e.message), el("div", { class: "actions" }, el("button", { class: "secondary", type: "button", onclick: close }, "Cerrar"))); return; }
   const cvA = el("canvas", { class: "steerview", title: "Coche: el material elegido en rojo" }), cvB = el("canvas", { class: "steerview", title: "Solo el material elegido" });
   const views = el("div", { class: "steerviews" }, cvA, cvB);
-  let T, A, B, carMesh, partA, partB, reqId = 0;
+  let T, A, B, carMesh, shown = [], reqId = 0;
+  // piezas que giran con el aro: «auto» = las que mide el conversor; «extra» = las añadidas por el usuario
+  let rim = "", auto = new Set(), joinable = new Set(), partial = new Set(), partsId = 0;
+  const extra = new Set();
   const showMat = async () => {
     if (!A) return;
     const id = ++reqId;
-    for (const o of [partA, partB]) if (o) { o.parent.remove(o); o.geometry.dispose(); }
-    partA = partB = null;
-    if (sel.value) {
+    for (const o of shown) { o.parent.remove(o); o.geometry.dispose(); }
+    shown = [];
+    let framed = false;
+    for (const name of new Set([rim, ...auto, ...extra].filter(Boolean))) {
       try {
-        const g = await fetchGeo(T, `/api/steering_geometry?project=${encodeURIComponent(pid)}&material=${encodeURIComponent(sel.value)}`);
+        const g = await fetchGeo(T, `/api/steering_geometry?project=${encodeURIComponent(pid)}&material=${encodeURIComponent(name)}`);
         if (id !== reqId) return;
-        partA = new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xff0a28, side: T.DoubleSide, depthTest: false })); partA.renderOrder = 2; A.sc.add(partA);
-        partB = new T.Mesh(g.clone(), new T.MeshStandardMaterial({ color: 0xcdd6f4, side: T.DoubleSide })); B.sc.add(partB);
-        B.frame(g);
+        const a = new T.Mesh(g, new T.MeshBasicMaterial({ color: name === rim ? 0xff0a28 : 0xffb000, side: T.DoubleSide, depthTest: false, transparent: true })); a.renderOrder = 2; A.sc.add(a);
+        const b = new T.Mesh(g.clone(), new T.MeshStandardMaterial({ color: name === rim ? 0xcdd6f4 : 0xf9e2af, side: T.DoubleSide })); B.sc.add(b);
+        shown.push(a, b);
+        if (!framed) { B.frame(g); framed = true; }
       } catch (e) { say(e.message, "warn"); }
     }
     A.draw(); B.draw();
   };
-  sel.addEventListener("change", showMat);
+  const partList = el("div", { class: "dropdown-list steerparts" });
+  const renderParts = (info) => {
+    const names = [...new Set([...auto, ...joinable])].filter((n) => n !== rim);  // joinable llega ordenado por cercanía
+    partList.replaceChildren(...(names.length ? names.map((n) => el("label", { class: "opt" },
+      el("input", { type: "checkbox", checked: auto.has(n) || extra.has(n), disabled: auto.has(n), onchange: (e) => { if (e.target.checked) extra.add(n); else extra.delete(n); showMat(); } }),
+      el("code", {}, n), auto.has(n) ? el("span", { class: "muted" }, partial.has(n) ? " (automático: solo la parte cercana al aro)" : " (automático)") : null))
+      : [el("p", { class: "muted small" }, rim ? "No hay más piezas que se puedan unir a este aro." : "Elige antes el aro.")]));
+  };
+  // al cambiar de aro se vuelven a medir sus piezas
+  const loadParts = async (info) => {
+    const id = ++partsId;
+    rim = sel.value || info.auto || ""; auto = new Set(); joinable = new Set(); partial = new Set();
+    if (rim) {
+      try {
+        const r = await api("/api/steering", { project: pid, action: "detect", rim_material: rim });
+        if (id !== partsId) return;
+        auto = new Set(r.parts.filter((n) => n !== rim)); joinable = new Set(r.joinable); partial = new Set(r.partial);
+      } catch (e) { if (id !== partsId) return; say(e.message, "warn"); }
+    }
+    for (const n of [...extra]) if (!joinable.has(n) || auto.has(n) || n === rim) extra.delete(n);
+    renderParts(info); await showMat();
+  };
   const label = (m) => `${m.material} · ${m.vertices} vértices · ${m.distance_m} m de los ojos`;
   const opt = (m) => el("option", { value: m.material }, label(m));
   sel.append(el("option", { value: "" }, "— automático (sin elección) —"),
@@ -342,22 +378,38 @@ async function steeringDialog() {
     el("optgroup", { label: "Resto de materiales" }, info.materials.filter((m) => !m.likely).map(opt)));
   sel.value = info.saved || "";
   const detect = async () => {
-    try { const r = await api("/api/steering", { project: pid, action: "detect" }); sel.value = r.rim_material; showMat(); say(`Detectado: ${r.rim_material}. Pulsa «Guardar» para usarlo.`, "ok"); }
+    try { const r = await api("/api/steering", { project: pid, action: "detect" }); sel.value = r.rim_material; await loadParts(info); say(`Detectado: ${r.rim_material}. Pulsa «Guardar» para usarlo.`, "ok"); }
     catch (e) { say(e.message, "warn"); }
   };
   const save = async () => {
     try {
-      if (sel.value) { await api("/api/steering", { project: pid, action: "save", rim_material: sel.value }); say("Elección guardada: se aplica en la próxima exportación (el modelo se reconstruye).", "ok"); }
+      const name = sel.value || (extra.size ? rim : "");  // con piezas añadidas hace falta fijar el aro
+      if (name) { await api("/api/steering", { project: pid, action: "save", rim_material: name, extra_materials: [...extra] }); say("Elección guardada: se aplica en la próxima exportación (el modelo se reconstruye).", "ok"); }
       else { await api("/api/steering", { project: pid, action: "clear" }); say("Sin elección: se usará la detección automática en la próxima exportación.", "ok"); }
     } catch (e) { say(e.message, "warn"); }
   };
+  sel.addEventListener("change", () => loadParts(info));
+  for (const n of info.saved_extra || []) extra.add(n);
+  const mode = (value, text, checked) => el("label", { class: "opt" }, el("input", { type: "radio", name: "steer-click", value, checked }), ` ${text}`);
+  const modes = el("div", { class: "actions", role: "radiogroup", "aria-label": "Al hacer clic en el coche" },
+    el("span", { class: "small" }, "Al hacer clic en el coche:"), mode("part", "añadir o quitar una pieza", true), mode("rim", "elegir el aro", false));
+  const clickMode = () => modes.querySelector("input:checked").value;
+  if (info.profile) {  // perfil propio: no hay nada que elegir
+    dlg.replaceChildren(el("h3", {}, "Volante (STEER_HR)"),
+      el("div", { class: "notice ok" }, "Este coche ya trae el volante configurado y comprobado, con todas sus piezas: no hace falta elegir nada y una elección manual no se aplicaría."),
+      el("div", { class: "actions" }, el("button", { class: "secondary", type: "button", onclick: close }, "Cerrar")));
+    return;
+  }
   dlg.replaceChildren(
     el("h3", {}, "Volante (STEER_HR)"),
     el("p", { class: "muted small" }, "El conversor busca un aro delante de los ojos del piloto. Si no acierta, elige el material del aro; las radios y el resto se calculan alrededor."),
     el("p", { class: "small" }, "Detección automática ahora: ", el("strong", {}, info.auto || "no encuentra volante"), info.auto_error ? ` (${info.auto_error})` : ""),
     el("div", { class: "actions" }, el("button", { class: "primary", type: "button", onclick: detect }, "Detectar automáticamente"), sel),
+    modes,
     views,
-    el("p", { class: "muted small" }, "Izquierda: el coche con el material elegido en rojo. Derecha: solo ese material. Arrastra para girar, rueda para acercar. Haz clic sobre una pieza para elegir su material (clics repetidos en el mismo punto pasan a las piezas de debajo)."),
+    el("p", { class: "muted small" }, "En rojo el aro y en naranja las piezas que giran con él. Izquierda: sobre el coche. Derecha: solo el volante. Arrastra para girar, rueda para acercar. Al añadir, un clic marca la pieza de arriba y otro la quita."),
+    el("p", { class: "small" }, el("strong", {}, "Piezas que giran con el volante"), " (marca las que falten)"),
+    partList,
     msg,
     el("div", { class: "actions" },
       el("button", { class: "secondary", type: "button", onclick: save }, "Guardar"),
@@ -369,8 +421,14 @@ async function steeringDialog() {
     const g = await fetchGeo(T, `/api/steering_geometry?project=${encodeURIComponent(pid)}`);
     carMesh = new T.Mesh(g, new T.MeshStandardMaterial({ color: 0x8895a3, transparent: true, opacity: 0.3, side: T.DoubleSide, depthWrite: false }));
     A.sc.add(carMesh); A.frame(g);
-    await enableMaterialPick(T, A, carMesh, pid, () => sel.value, (name) => { if ([...sel.options].some((o) => o.value === name)) { sel.value = name; showMat(); } });
-    await showMat();
+    await enableMaterialPick(T, A, carMesh, pid, () => (clickMode() === "rim" ? sel.value : ""), (name) => {
+      if (clickMode() === "rim") { if ([...sel.options].some((o) => o.value === name)) { sel.value = name; loadParts(info); } return; }
+      if (name === rim || auto.has(name)) { say(`${name} ya gira con el volante.`); return; }
+      if (extra.has(name)) extra.delete(name); else extra.add(name);
+      say(extra.has(name) ? `Añadida: ${name}. Pulsa «Guardar».` : `Quitada: ${name}.`, "ok");
+      renderParts(info); showMat();
+    }, (name) => clickMode() === "rim" || joinable.has(name));
+    await loadParts(info);
     if (msg.dataset.anim === "1") say("");
   } catch (e) { say("Vista 3D no disponible: " + e.message, "warn"); }
 }
@@ -617,10 +675,10 @@ async function startConvert(r, f) {
     }
     head.replaceChildren("No se pudo convertir este coche.",
       el("div", { class: "small" }, "El conversor encontró problemas que impiden generar un coche utilizable."));
-    res.replaceChildren(
+    res.replaceChildren(...[
       x.errors.length ? table(["código", "atributo", "detalle"], x.errors.map((i) => [i.code, i.target, i.detail])) : null,
       el("div", { class: "actions" },
-        el("button", { class: "secondary", type: "button", onclick: async () => { await openProject(x.project); selectTab("resultados"); showAttempt(x.attempt); } }, "Ver detalles")));
+        el("button", { class: "secondary", type: "button", onclick: async () => { await openProject(x.project); selectTab("resultados"); showAttempt(x.attempt); } }, "Ver detalles"))].filter(Boolean));
   };
   setTimeout(tick, 700);
 }
@@ -926,7 +984,7 @@ function selectTab(name) {
 function renderResumen() {
   const d = DETAIL, last = d.last_export, pc = d.precheck;
   const pane = $("tab-resumen");
-  pane.replaceChildren(
+  pane.replaceChildren(...[
     el("div", { class: "kpis" },
       kpi(d.stages.filter((s) => s.status === "ok" || s.status === "cached").length + " / " + d.stages.length, "etapas con resultado"),
       kpi(d.decisions, "decisiones del proyecto"),
@@ -943,7 +1001,7 @@ function renderResumen() {
       : el("p", { class: "muted" }, "Sin exportaciones todavía."),
     el("h3", {}, "Bloqueos antes de exportar"),
     precheckView(pc),
-    d.notes ? el("p", { class: "muted" }, `Notas: ${d.notes}`) : null);
+    d.notes ? el("p", { class: "muted" }, `Notas: ${d.notes}`) : null].filter(Boolean));
 }
 function kpi(n, l) { return el("div", { class: "kpi" }, el("div", { class: "n" }, fmt(n)), el("div", { class: "l" }, l)); }
 function precheckView(pc) {
@@ -1146,7 +1204,7 @@ function animEditor() {
       el("div", { style: "text-align:right;padding:4px 8px;height:30px" }, el("button", { type: "button", class: "secondary", onclick: () => { dlg.close(); dlg.remove(); } }, "Cerrar")));
     document.body.append(dlg); dlg.showModal();
   };
-  return el("div", {}, el("label", {}, "Animaciones de piezas (puertas, limpiaparabrisas, palanca)"),
+  return el("div", { class: "anim-editor" }, el("label", {}, "Animaciones de piezas (puertas, limpiaparabrisas, palanca)"),
     el("div", { class: "muted small" }, "Se eligen sobre una vista 3D del coche, con cada pieza de un color y una barra para ver cómo se mueve. Automation no separa las puertas ni los limpias del resto de la carrocería: solo se pueden animar las piezas que ya existen por separado."),
     info, el("div", { class: "actions" }, el("button", { type: "button", class: "secondary", disabled: !EDITOR_ANIMS_ENABLED, title: "Desactivado de momento", onclick: open }, "Abrir el editor de animaciones"),
       EDITOR_ANIMS_ENABLED ? null : el("span", { class: "muted small" }, "Desactivado de momento: el editor puede cambiar o desaparecer.")));
@@ -1157,10 +1215,11 @@ window.addEventListener("message", (e) => {
   if (DETAIL && DETAIL.model_options) DETAIL.model_options.part_animations = SAVED_ANIMS;
   if (window.__refreshAnims) window.__refreshAnims();
 });
-async function startExport(f) {
+async function startExport(f, opts = {}) {  // opts: ver trackJob (conversión guiada)
+  const fail = (e) => { toast(e.message, "warn"); if (opts.after) opts.after("fallida", null, e.message); };
   try {  // la masa del piloto va con la exportación: se guarda antes si cambió
     if (Number(f.driver_mass.value) !== Number(DETAIL.driver_mass_kg)) await api("/api/driver_mass", { project: CURRENT, driver_mass: f.driver_mass.value });
-  } catch (e) { toast(e.message, "warn"); return; }
+  } catch (e) { fail(e); return; }
   const extras = {
     abs: f.x_abs.checked, abs_levels: Number(f.x_abs_levels.value) || 0,
     tc: f.x_tc.checked, tc_levels: Number(f.x_tc_levels.value) || 0,
@@ -1176,7 +1235,7 @@ async function startExport(f) {
   const body = { project: CURRENT, confirm: f.confirm.checked, extras, car_id: f.car_id.value.trim() || null,
     ac_root: acRoot(),
     install_overwrite: f.install_overwrite.checked };
-  try { trackJob(await api("/api/export", body), CURRENT); } catch (e) { toast(e.message, "warn"); }
+  try { const job = await api("/api/export", body); if (opts.onStart) opts.onStart(job); trackJob(job, CURRENT, opts); } catch (e) { fail(e); }
 }
 // ------------------------------------------------------------------ tareas en ejecución
 // Ventana flotante con las tareas (en vez del registro al pie de la página) y bloqueo global de los botones
@@ -1246,7 +1305,7 @@ function trackJob(job, pid, opts = {}) {
     if (opts.light) {  // sin re-renderizar: el editor 3D puede tener cambios sin guardar
       try { DETAIL = await api(`/api/project?id=${encodeURIComponent(pid)}`); loadWorkspace(); } catch (e) { toast(e.message, "warn"); }
     } else await openProject(pid);
-    if (opts.after) opts.after(status, r);
+    if (opts.after) opts.after(status, r, error);
   };
   let fails = 0;
   const tick = async () => {
@@ -1254,6 +1313,7 @@ function trackJob(job, pid, opts = {}) {
     try { r = await api(`/api/job?id=${job.id}`); fails = 0; }
     catch (e) { if (++fails < 4) { setTimeout(tick, 1500); return; } finish("fallida", e.message); return; }
     log.textContent = r.log.join("\n"); log.scrollTop = log.scrollHeight;
+    if (opts.progress) opts.progress(r);
     rows.replaceChildren(...[...jobRows(r.log)].map(([name, x]) => {
       const [cls, txt] = JOB_STATE[x.state];
       return el("li", { class: cls }, el("span", { class: `dot ${cls}` }), el("strong", {}, name), el("span", { class: "st" }, txt + (x.hash ? ` (${x.hash.slice(0, 8)})` : "")));
@@ -1323,13 +1383,13 @@ function renderVista() {
   const ready = hasModel();
   const exported = last && last.complete && last.verdict !== "bloqueado";
   $("tab-vista").dataset.loaded = "";
-  $("tab-vista").replaceChildren(
+  $("tab-vista").replaceChildren(...[
     ready ? el("div", { class: "actions" },
       el("span", { class: "small" }, exported
         ? `${last.car_id}: mueve las cámaras y los ojos del piloto; los cambios se guardan y se aplican al coche.`
         : "Mueve las cámaras y los ojos del piloto; los cambios se guardan y se aplicarán en la próxima exportación."),
       exported ? el("button", { class: "secondary small", type: "button", onclick: () => openFolder(`exports/${last.attempt}`) }, "Abrir carpeta del coche") : null) : null,
-    el("div", { id: "scene-box" }, ready ? null : el("p", { class: "muted" }, "Ejecuta antes las etapas con el modelo 3D («Ejecutar etapas (incluye el modelo 3D)» en Conversión) para ajustar las cámaras y los ojos; no hace falta exportar.")));
+    el("div", { id: "scene-box" }, ready ? null : el("p", { class: "muted" }, "Ejecuta antes las etapas con el modelo 3D («Ejecutar etapas (incluye el modelo 3D)» en Conversión) para ajustar las cámaras y los ojos; no hace falta exportar."))].filter(Boolean));
 }
 // guardar la cabina vuelve a generar el coche (el modelo 3D está en caché: tarda segundos)
 async function applyCockpit(version) {
@@ -1345,6 +1405,7 @@ async function applyCockpit(version) {
 }
 window.addEventListener("message", (e) => {
   if (e.origin !== location.origin || !e.data) return;
+  if (GUIDED) { if (e.data.type === "cockpit-rebuild") GUIDED.rebuild(); return; }  // el asistente exporta al final
   if (e.data.type === "cockpit-saved") applyCockpit(e.data.version);
   if (e.data.type === "cockpit-rebuild") { selectTab("conversion"); startRun(true); }  // modelo sin volante: regenerar
 });

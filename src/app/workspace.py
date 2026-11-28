@@ -78,15 +78,20 @@ class WorkspaceError(ValueError):
     """Petición inválida (se muestra al usuario)."""
 
 
-def _write_wheel(target: Path, rim: str | None, keep: bool = False) -> None:
-    """Escribe ``steering_wheel.json`` con el volante activado. ``keep``: conserva el aro ya elegido."""
+def _write_wheel(
+    target: Path, rim: str | None, keep: bool = False, extra: list[str] | None = None
+) -> None:
+    """Escribe ``steering_wheel.json`` con el volante activado. ``keep``: conserva el aro y las piezas ya elegidos."""
     data: dict[str, Any] = {"enabled": True}
     if rim:
         data["rim_material"] = rim
+        if extra:
+            data["extra_materials"] = extra
     elif keep and target.is_file():
-        old = _read_json(target).get("rim_material")
-        if old:
-            data["rim_material"] = old
+        old = _read_json(target)
+        for k in ("rim_material", "extra_materials"):
+            if old.get(k):
+                data[k] = old[k]
     target.write_text(
         json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
     )
@@ -1350,7 +1355,10 @@ class Workspace:
         rows.sort(
             key=lambda r: (not (r["detected"] or r["has_saved"]), not r["candidate"])
         )
-        prof = _read_json(self._model_stage(pid) / "model.json").get("profile") or {}
+        model = _read_json(self._model_stage(pid) / "model.json")
+        # un perfil que no encajó se sustituye por luces generadas: ahí la elección del usuario sí se aplica
+        generated = (model.get("lights") or {}).get("generated_profile")
+        prof = {} if generated else model.get("profile") or {}
         return {
             "project": pid,
             "has_profile": bool(prof.get("path")),
@@ -1393,8 +1401,14 @@ class Workspace:
         except ValueError as exc:
             auto, auto_error = None, str(exc)
         saved = wheel_override_of(self._project(pid))
+        # montado sin detección = perfil propio del vehículo: la elección del usuario no se aplica
+        mounted = _read_json(self._model_stage(pid) / "model.json").get(
+            "steering_wheel"
+        )
         return {
             "project": pid,
+            "profile": bool(mounted) and "detected" not in mounted,
+            "saved_extra": (saved or {}).get("extra_materials") or [],
             "enabled": saved is not None,
             "materials": list_materials(kn5, eyes),
             "saved": saved.get("rim_material") if saved else None,
@@ -1403,7 +1417,8 @@ class Workspace:
         }
 
     def steering_save(self, pid: str, body: dict[str, Any]) -> dict[str, Any]:
-        """``action``: ``detect`` (solo detecta, no guarda), ``save`` (guarda ``rim_material``) o ``clear``
+        """``action``: ``detect`` (no guarda; con ``rim_material`` mide sus piezas), ``save`` (guarda
+        ``rim_material`` y ``extra_materials``) o ``clear``
         (vuelve a la detección automática). Cambiar la elección cambia la clave de la etapa del modelo: la
         próxima exportación lo reconstruye."""
         from src.ac.steer_detect import detect_steering_wheel, list_materials
@@ -1413,12 +1428,17 @@ class Workspace:
         if action == "detect":
             kn5, eyes = self._wheel_source(pid)
             try:
-                w = detect_steering_wheel(kn5, eyes)
+                w = detect_steering_wheel(
+                    kn5, eyes, str(body.get("rim_material") or "") or None
+                )
             except ValueError as exc:
                 raise WorkspaceError(f"no se detecta el volante: {exc}") from None
             return {
                 "rim_material": w["rim_material_token"],
                 "detected": w["detected"]["candidates"],
+                "parts": w["move_materials"] + [s["material"] for s in w["splits"]],
+                "joinable": w["detected"]["joinable"],
+                "partial": [s["material"] for s in w["splits"]],
             }
         d = self._idle(pid, "cambiar el volante")
         target = ensure_safe_output_path(d / WHEEL_FILE)
@@ -1449,12 +1469,16 @@ class Workspace:
         name = str(body.get("rim_material") or "")
         if name not in {m["material"] for m in list_materials(kn5, eyes)}:
             raise WorkspaceError(f"el material {name!r} no está en el modelo")
-        try:  # se comprueba ya que ese material sirve de aro (no esperar a la exportación)
-            detect_steering_wheel(kn5, eyes, name)
+        extra = body.get("extra_materials") or []
+        if not isinstance(extra, list) or not all(isinstance(m, str) for m in extra):
+            raise WorkspaceError("extra_materials: lista de nombres de material")
+        extra = sorted(set(extra) - {name})
+        try:  # se comprueba ya que el aro y las piezas sirven (no esperar a la exportación)
+            detect_steering_wheel(kn5, eyes, name, extra)
         except ValueError as exc:
             raise WorkspaceError(str(exc)) from None
-        _write_wheel(target, name)
-        return {"saved": name}
+        _write_wheel(target, name, extra=extra)
+        return {"saved": name, "saved_extra": extra}
 
     # ------------------------------------------------------------------ bancos
     def _bench_state(
@@ -1893,8 +1917,10 @@ class Workspace:
             go = self._graphics_offset_without_export(pid, kn5)
         cams = cameras.cameras_from_kn5(kn5, eyes, go)
         roof = driver_seat.roof_y_at(kn5, eyes[0], eyes[2])
+        from src.project.local_driver import profile_wheel_mounted
+
         prof = (model.get("profile") or {}).get("path")
-        if prof:
+        if profile_wheel_mounted(model):
             from src.safe_paths import PROJECT_ROOT
 
             hips = tuple(
@@ -1930,9 +1956,8 @@ class Workspace:
             "project": pid,
             "key": key,
             # el modelo en caché se generó con volante montado (si no, el esqueleto/manos no existen: hay que regenerarlo)
-            "model_has_wheel": bool(
-                (model.get("steering_wheel") or {}).get("rim_material")
-            ),
+            # montado por perfil o por detección (el informe del perfil no lleva ``rim_material``)
+            "model_has_wheel": bool(model.get("steering_wheel")),
             "frame": "marco del KN5: +X izquierda, +Y arriba, +Z adelante (m); el suelo es y = 0",
             "orientation": "AC solo lee posiciones de estas cámaras (no hay orientación en "
             "car.ini ni dash_cam.ini): las flechas indican +Z, no son editables.",
@@ -1974,7 +1999,7 @@ class Workspace:
                 "ventana «Volante» y vuelve a generar el modelo"
             )
         prof_path = (model.get("profile") or {}).get("path")
-        if prof_path:
+        if LD.profile_wheel_mounted(model):
             profile = json.loads((PROJECT_ROOT / prof_path).read_text("utf-8"))
             hips = tuple(profile["driver"]["hips_target"])
             origin = "perfil del vehículo"

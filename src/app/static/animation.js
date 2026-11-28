@@ -233,7 +233,7 @@ async function main() {
   };
   side.replaceChildren(
     el("strong", {}, "Animación del piloto"), el("div", { className: "muted" }, `Perfil: ${A.profile_origin}. ${A.frame}`),
-    el("div", {}, el("a", { href: `/static/cockpit.html?project=${q}`, style: "color:#b4befe" }, "← Cámaras y piloto")),
+    el("div", { hidden: START.has("guided") }, el("a", { href: `/static/cockpit.html?project=${q}`, style: "color:#b4befe" }, "← Cámaras y piloto")),
     el("h3", {}, "Volante"), el("div", { className: "row" }, el("span", {}, "Ángulo "), angle), slider,
     el("div", {}, playBtn, camBtn),
     el("div", { className: "row" }, el("span", {}, "Zoom / FOV "), fovTxt), fovIn,
@@ -258,7 +258,7 @@ async function main() {
   })(last);
   placeMarks();
   await refresh();
-  window.__anim = { ready: true, get preview() { return pv; }, setSteer: (d) => { steer = d; pose(); },
+  window.__anim = { ready: true, save, isDirty: () => dirty, get preview() { return pv; }, setSteer: (d) => { steer = d; pose(); },
     snapshot: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/png"); } };
 }
 main().catch((e) => {

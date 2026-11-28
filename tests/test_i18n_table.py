@@ -29,6 +29,11 @@ class TestI18n(unittest.TestCase):
             html = (STATIC / page).read_text(encoding="utf-8")
             self.assertRegex(html, r"/static/i18n_en\.js[\s\S]*/static/i18n\.js", page)
 
+    def test_guided_loads_after_desktop(self) -> None:
+        # guided.js usa funciones y variables globales de desktop.js
+        html = (STATIC / "desktop.html").read_text(encoding="utf-8")
+        self.assertRegex(html, r"/static/desktop\.js[\s\S]*/static/guided\.js")
+
 
 if __name__ == "__main__":
     unittest.main()
