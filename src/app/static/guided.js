@@ -159,6 +159,22 @@ function openGuided() {
       const box = el("div", {});
       p.replaceChildren(box);
       if (!(await runStages(box))) { box.append(el("div", { class: "actions" }, retry("Volver a intentarlo"))); return; }
+      const guessed = (DETAIL.scripts && DETAIL.scripts.unverified) || [];
+      const using = guessed.some((s) => s.used);
+      const changes = el("details", {}, el("summary", {}, "Detalle técnico"),
+        el("ul", {}, guessed.map((s) => el("li", {}, el("code", {}, s.file), ` ${s.changed} / ${s.functions}`))));
+      const choose = async (allow) => {
+        if (allow && !confirm("Se usarán las reglas de la versión más parecida sin haberlas comprobado: el coche puede conducir mal. ¿Continuar?")) return;
+        try { await api("/api/unverified", { project: pid, allow, confirm: allow }); G.prepared = false; stepPrepare.enter(p); } catch (e) { say(e.message); }
+      };
+      if (guessed.length) {
+        box.append(el("div", { class: "notice warning" }, el("strong", {}, "Este coche viene de una versión de Automation que no está comprobada."),
+          el("p", {}, using ? "Se está convirtiendo con la versión más parecida. Pruébalo bien en el juego."
+            : "Parte de sus programas internos es distinta de las versiones conocidas. Puedes intentar convertirlo usando la versión más parecida."),
+          changes),
+          el("div", { class: "actions" }, el("button", { type: "button", class: "secondary", onclick: () => choose(!using) }, using ? "Dejar de usar la versión parecida" : "Convertir de todos modos (sin verificar)"),
+            el("button", { type: "button", class: "secondary", onclick: () => versionsDialog(() => { G.prepared = false; if (G.alive) stepPrepare.enter(p); }) }, "Abrir el asistente de versiones")));
+      }
       const errors = (DETAIL.precheck && DETAIL.precheck.errors) || [];
       if (errors.length) {
         box.append(el("div", { class: "notice err" }, el("strong", {}, "Faltan datos para poder convertir este coche."),

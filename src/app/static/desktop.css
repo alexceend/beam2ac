@@ -281,3 +281,7 @@ body.desktop .g-dialog .g-foot button.secondary { min-height: 44px; }
   main.g-main, .g-foot { padding-left: 14px; padding-right: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { body.desktop #btn-guided { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
+.verdlg.massdlg { max-width: 820px; }
+.verstep { border-top: 1px solid var(--line); padding: 8px 0; }
+.verstep h4 { margin: 0 0 4px; }
+.verdlg pre.log { max-height: 260px; white-space: pre; overflow: auto; }

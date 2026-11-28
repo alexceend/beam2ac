@@ -130,4 +130,6 @@ def apply_to_ui(ui: dict[str, Any], details: dict[str, Any]) -> list[str]:
         if v not in ("", None, []):
             ui[k] = v
             changed.append(k)
+    # sin marca, Content Manager marca el coche con un aviso; la del origen o la del usuario mandan
+    ui["brand"] = ui.get("brand") or "beam2ac"
     return changed

@@ -66,6 +66,8 @@ class VehicleSource:
     # G2.9: lector de recursos del sistema de archivos virtual del juego
     # (``vehicles/<id>/…``) para ``$=include('….csv')`` del motor ``combustionEngine``
     resource_reader: Callable[[str], bytes] | None = None
+    # scripts que no coinciden byte a byte con los conocidos (src.importers.lua_equivalence)
+    lua_report: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -132,7 +134,21 @@ def dir_resource_reader(vehicle_dir: Path) -> Callable[[str], bytes] | None:
     return read
 
 
-def load_vehicle_dir(vehicle_dir: Path, pc_name: str) -> VehicleSource:
+def _adapt_lua(
+    files: dict[str, bytes], allow_unverified: bool
+) -> tuple[dict[str, str], dict[str, Any]]:
+    from src.importers import lua_equivalence
+
+    return lua_equivalence.adapt(
+        {rel: sha256_bytes(data) for rel, data in files.items()},
+        {rel: data.decode("utf-8", "replace") for rel, data in files.items()},
+        allow_unverified,
+    )
+
+
+def load_vehicle_dir(
+    vehicle_dir: Path, pc_name: str, allow_unverified: bool = False
+) -> VehicleSource:
     vehicle_dir = Path(vehicle_dir)
     pc_path = vehicle_dir / pc_name
     variant = Path(pc_name).stem
@@ -141,10 +157,13 @@ def load_vehicle_dir(vehicle_dir: Path, pc_name: str) -> VehicleSource:
         p = vehicle_dir / name
         return _json_text(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
-    lua = {
-        p.relative_to(vehicle_dir).as_posix(): sha256_file(p)
-        for p in sorted((vehicle_dir / "lua").rglob("*.lua"))
-    }
+    lua, lua_report = _adapt_lua(
+        {
+            p.relative_to(vehicle_dir).as_posix(): p.read_bytes()
+            for p in sorted((vehicle_dir / "lua").rglob("*.lua"))
+        },
+        allow_unverified,
+    )
     return VehicleSource(
         vehicle_id=vehicle_dir.name,
         variant=variant,
@@ -156,11 +175,15 @@ def load_vehicle_dir(vehicle_dir: Path, pc_name: str) -> VehicleSource:
         lua_sha256=lua,
         input_sha256={str(pc_path): sha256_file(pc_path)},
         resource_reader=dir_resource_reader(vehicle_dir),
+        lua_report=lua_report,
     )
 
 
 def load_vehicle_zip(
-    vehicle_zip: Path, common_zip: Path | None = None, pc_name: str | None = None
+    vehicle_zip: Path,
+    common_zip: Path | None = None,
+    pc_name: str | None = None,
+    allow_unverified: bool = False,
 ) -> VehicleSource:
     vehicle_zip = Path(vehicle_zip)
     prefixes = vehicle_dirs_in_zip(vehicle_zip)
@@ -193,10 +216,13 @@ def load_vehicle_zip(
         except KeyError:
             return {}
 
-    lua = {
-        m.member[len(prefix) :]: sha256_bytes(data)
-        for m, data in ZipSource(vehicle_zip, prefix + "lua/").read_all(".lua")
-    }
+    lua, lua_report = _adapt_lua(
+        {
+            m.member[len(prefix) :]: data
+            for m, data in ZipSource(vehicle_zip, prefix + "lua/").read_all(".lua")
+        },
+        allow_unverified,
+    )
     return VehicleSource(
         vehicle_id=prefix.split("/")[1],
         variant=variant,
@@ -210,6 +236,7 @@ def load_vehicle_zip(
         resource_reader=zip_resource_reader(
             vehicle_zip, *([common_zip] if common_zip else [])
         ),
+        lua_report=lua_report,
     )
 
 

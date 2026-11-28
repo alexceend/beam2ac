@@ -268,13 +268,28 @@ def import_preview(pv: Any, driver_mass_kg: float | None = None) -> VehicleIR:
             note="Weight / (Weight/Power): potencia declarada "
             "sin el truncado del entero 'Power'",
         )
+    adapted = {
+        item["file"]: item
+        for key in ("equivalent", "accepted", "unverified")
+        for item in getattr(src, "lua_report", {}).get(key, [])
+    }
     for rel, digest in sorted(src.lua_sha256.items()):
         name = rel.rsplit("/", 1)[-1].removesuffix(".lua")
+        real = adapted.get(rel, {}).get("sha256")
         ir.formats.code_versions[name] = Param.of(
             digest,
             "text",
             "extracted",
-            [S.EvidenceRef(type="code", path=f"{src.description}{rel}", sha256=digest)],
+            [
+                S.EvidenceRef(
+                    type="code", path=f"{src.description}{rel}", sha256=real or digest
+                )
+            ],
+            note=(
+                f"el archivo real ({real[:12]}) se trata como este script conocido"
+                if real
+                else ""
+            ),
             source_key=rel,
         )
 
@@ -3430,6 +3445,7 @@ def import_vehicle(
     pc: str | None = None,
     common_zip: str | Path | None = None,
     driver_mass_kg: float | None = 70.0,
+    allow_unverified: bool = False,
 ) -> VehicleIR:
     """IR de un vehículo en carpeta o zip (solo lectura), con recursos y pinturas
     (``src.importers.resources``); el perfil de Automation lo aplica
@@ -3449,9 +3465,11 @@ def import_vehicle(
             if len(pcs) != 1:
                 raise ValueError(f"indique --pc: {pcs}")
             pc = pcs[0]
-        source = load_vehicle_dir(p, pc)
+        source = load_vehicle_dir(p, pc, allow_unverified)
     else:
-        source = load_vehicle_zip(p, Path(common_zip) if common_zip else None, pc)
+        source = load_vehicle_zip(
+            p, Path(common_zip) if common_zip else None, pc, allow_unverified
+        )
     pv = preview_physics(source, driver_mass_kg)
     ir = import_preview(pv, driver_mass_kg)
     import_resources(ir, source, p if p.is_dir() else None)

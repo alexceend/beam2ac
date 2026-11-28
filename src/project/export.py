@@ -622,6 +622,7 @@ def collect(
         return files, issues, ctx
     source = _load_json(src_dir / "source.json")
     ctx["vehicle"] = f"{source['vehicle_id']}/{source['variant']}"
+    ctx["scripts"] = source.get("scripts") or {}
     ctx["ref_accel_0_100"] = _declared_accel(stage_dirs.get("attributes"))
 
     # 1. data/ desde resolved_ini
@@ -1174,7 +1175,8 @@ def collect(
                             Issue(
                                 "warning",
                                 "piloto_local.sin_manos",
-                                f"manos no generadas ({last_err}): el piloto sale sentado, sin manos animadas"
+                                f"manos no generadas ({last_err or 'ninguna posición de caderas deja la cabeza bajo el techo'}): "
+                                "el piloto sale sentado, sin manos animadas"
                                 + (
                                     "; probadas las caderas editadas, las más cercanas a ellas y las del volante, siempre con la cabeza bajo el techo: acerca o baja el volante, o mueve las caderas"
                                     if hips_edit
@@ -1447,16 +1449,46 @@ def collect(
         f"Convertido con beam2ac desde BeamNG ({ctx['vehicle']}). Validación solo "
         "estructural; sin probar en el juego. Revisa la licencia del original."
     )
-    # sin marca, Content Manager marca el coche con un aviso; la del usuario (detalles) la sustituye después
-    ui["brand"] = ui.get("brand") or "beam2ac"
     from . import details as car_details
 
     user_details = car_details.load(
         project
     )  # editados en la interfaz («Detalles del coche»)
     changed = car_details.apply_to_ui(ui, user_details)
+    for item in ctx.get("scripts", {}).get("accepted", []):
+        issues.append(
+            Issue(
+                "warning",
+                "version.aceptada",
+                f"{item['file']}: versión aceptada manualmente por el usuario ({item['date']})",
+            )
+        )
     if changed:
         uprov["user_details"] = sorted(changed)
+    # después de la descripción del usuario: el aviso no se puede perder
+    # todo script distinto de los conocidos marca el coche, se haya sustituido o no (uno que no es el del motor
+    # puede no bloquear nada y aun así haber cambiado)
+    guessed = ctx.get("scripts", {}).get("unverified", [])
+    if guessed:
+        ui[
+            "description"
+        ] += " ATENCIÓN: el coche trae scripts de una versión no comprobada."
+        issues.append(
+            Issue(
+                "warning",
+                "version.sin_verificar",
+                "scripts sin comprobar: "
+                + ", ".join(
+                    f"{i['file']} [{i['sha256'][:16]}] "
+                    + (
+                        "(convertido con la versión más parecida)"
+                        if i["used"]
+                        else "(sin sustituir)"
+                    )
+                    for i in guessed
+                ),
+            )
+        )
     files.append(
         PackageFile(
             "ui/ui_car.json",

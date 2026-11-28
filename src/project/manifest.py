@@ -80,6 +80,8 @@ class Project:
     notes: str = ""
     # carpeta data/ de referencia (solo lectura) para comparar los INI resueltos
     reference_data: str | None = None
+    # el usuario acepta convertir con scripts de una versión no comprobada (se usa la más parecida)
+    allow_unverified_scripts: bool = False
     schema: str = SCHEMA
     root: Path = field(default=Path("."), repr=False, compare=False)
 
@@ -128,6 +130,17 @@ def create_project(
         encoding="utf-8",
     )
     return proj
+
+
+def allows_unverified(root: str | Path | None) -> bool:
+    """¿El proyecto de ``root`` acepta scripts sin verificar? Sin proyecto, no."""
+    f = Path(root) / "project.json" if root else None
+    if f is None or not f.is_file():
+        return False
+    return (
+        json.loads(f.read_text(encoding="utf-8")).get("allow_unverified_scripts")
+        is True
+    )
 
 
 def load_project(root: str | Path) -> Project:

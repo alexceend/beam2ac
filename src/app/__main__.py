@@ -78,12 +78,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if bool(args.vehicle_dir) == bool(args.vehicle_zip):
         ap.error("indica --vehicle-dir o --vehicle-zip")
+    from src.project.manifest import allows_unverified
+
+    allow = allows_unverified(args.project)
     if args.vehicle_dir:
         if not args.pc:
             ap.error("--vehicle-dir necesita --pc")
-        source = load_vehicle_dir(args.vehicle_dir, args.pc)
+        source = load_vehicle_dir(args.vehicle_dir, args.pc, allow)
     else:
-        source = load_vehicle_zip(args.vehicle_zip, args.common_zip, args.pc)
+        source = load_vehicle_zip(args.vehicle_zip, args.common_zip, args.pc, allow)
     refs = json.loads(args.refs.read_text(encoding="utf-8")) if args.refs else None
     service = ReviewService(
         preview_physics(source),

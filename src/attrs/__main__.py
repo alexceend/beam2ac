@@ -54,6 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     extra = [args.project] if getattr(args, "project", None) else []
     catalog = Catalog.load(args.catalog, *extra)
     if args.cmd == "check":
+        from src.importers import lua_equivalence, script_equivalences
+
+        script_equivalences.check(set(lua_equivalence.known()))
         print(
             f"catálogo válido: {len(catalog.attributes)} atributos, "
             f"{len(catalog.rules)} reglas, {len(catalog.decisions)} decisiones, "

@@ -148,6 +148,8 @@ def make_desktop_handler(ws: Workspace, lock: threading.Lock):
                     return self._json(
                         200, {"ac_root": root, "compounds": TC.available(root)}
                     )
+                if p == "/api/versions":
+                    return self._json(200, ws.versions_info(q.get("project", "")))
                 if p == "/api/environment":
                     return self._json(200, diagnostics.environment())
                 if p == "/api/cockpit":
@@ -275,6 +277,16 @@ def make_desktop_handler(ws: Workspace, lock: threading.Lock):
                     return self._json(
                         200, ws.set_driver_mass(body.get("project", ""), body)
                     )
+                if p == "/api/unverified":
+                    return self._json(
+                        200, ws.set_unverified(body.get("project", ""), body)
+                    )
+                if p == "/api/versions/accept":
+                    return self._json(
+                        200, ws.versions_accept(body.get("project", ""), body)
+                    )
+                if p == "/api/versions/revoke":
+                    return self._json(200, ws.versions_revoke(body))
                 if p == "/api/startup_popup":
                     from . import settings
 

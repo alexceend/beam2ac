@@ -75,9 +75,13 @@ class ConversionSession:
         project_root: str | Path | None = None,
     ) -> "ConversionSession":
         from src.importers.beamng import import_vehicle
+        from src.project.manifest import allows_unverified
 
         return cls.from_ir(
-            import_vehicle(path, pc, common_zip, driver_mass_kg), project_root
+            import_vehicle(
+                path, pc, common_zip, driver_mass_kg, allows_unverified(project_root)
+            ),
+            project_root,
         )
 
     # --- motor de conversión -------------------------------------------------------

@@ -56,12 +56,13 @@ def _load_source(ctx: RunContext):
     from src.pipeline.physics_preview import load_vehicle_dir, load_vehicle_zip
 
     s = ctx.project.source
+    allow = ctx.project.allow_unverified_scripts
 
     def load():
         if s.kind == "dir":
-            return load_vehicle_dir(Path(s.path), s.pc)
+            return load_vehicle_dir(Path(s.path), s.pc, allow)
         return load_vehicle_zip(
-            Path(s.path), Path(s.common_zip) if s.common_zip else None, s.pc
+            Path(s.path), Path(s.common_zip) if s.common_zip else None, s.pc, allow
         )
 
     return ctx.memo("source", load)
@@ -164,6 +165,7 @@ def run_source(ctx: RunContext, out: Path) -> dict[str, Any]:
         "description": src.description,
         "input_sha256": src.input_sha256,
         "lua_sha256": src.lua_sha256,
+        "scripts": src.lua_report,
         "info": {
             k: src.info.get(k)
             for k in sorted(src.info)
@@ -736,6 +738,10 @@ STAGES: tuple[Stage, ...] = (
             "src/extract/paints.py",
             # _load_source: load_vehicle_dir/zip (G2.8: no estaba en la huella)
             "src/pipeline/physics_preview.py",
+            "src/importers/lua_equivalence.py",
+            "src/importers/lua_fingerprints.json",
+            "src/importers/script_equivalences.py",
+            "catalog/script_equivalences.jsonl",  # aceptar o retirar una versión rehace las etapas
         ),
         description="inventario del origen",
     ),

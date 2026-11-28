@@ -181,6 +181,10 @@ def run_project(
             "source": src_fp,
             "options": {"driver_mass_kg": project.driver_mass_kg},
         }
+        if (
+            project.allow_unverified_scripts
+        ):  # solo si se pide: no cambia las demás claves
+            inputs["options"]["allow_unverified_scripts"] = True
         if stage.uses_rules:
             if rules_fp is None:
                 rules_fp = rules_fingerprint(project, fp)

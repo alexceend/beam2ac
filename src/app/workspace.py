@@ -534,6 +534,7 @@ class Workspace:
                 info["engine_limiter"] = float(lim) if lim else None
             except ValueError:
                 pass
+        info["scripts"] = self._scripts(d, run)
         info["has_boost"] = self._has_boost(d, run)
         info["has_manual_gearbox"] = self._has_manual_gearbox(d, run)
         info["has_model"] = any(
@@ -563,6 +564,125 @@ class Workspace:
             "setup_tyre_pressure": bool(o.get("setup_tyre_pressure")),
             **({"shifter": o["supports_shifter"]} if "supports_shifter" in o else {}),
         }
+
+    def _scripts(self, d: Path, run: dict[str, Any]) -> dict[str, Any]:
+        """Informe de scripts no reconocidos de la última etapa «source» (``lua_equivalence``)."""
+        st = (run.get("stages") or {}).get("source") or {}
+        rep = d / "stages" / "source" / str(st.get("key")) / "source.json"
+        return (_read_json(rep).get("scripts") or {}) if rep.is_file() else {}
+
+    def set_unverified(self, pid: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Permite (o deja de permitir) convertir con la versión más parecida de un script no reconocido."""
+        allow = body.get("allow")
+        if not isinstance(allow, bool):
+            raise WorkspaceError("allow: true o false")
+        if allow and body.get("confirm") is not True:
+            raise WorkspaceError(
+                "usar una versión sin comprobar puede dar un coche que conduce mal: confírmalo (confirm: true)"
+            )
+        d = self._idle(pid, "cambiar la versión de los scripts")
+        meta = _read_json(d / "project.json")
+        meta["allow_unverified_scripts"] = allow
+        ensure_safe_output_path(d / "project.json").write_text(
+            json.dumps(meta, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        self._reviews.pop(pid, None)
+        return {"allow": allow}
+
+    # --------------------------------------------------- versiones de Automation
+    def versions_info(self, pid: str) -> dict[str, Any]:
+        """Scripts no reconocidos del proyecto, qué cambia y las aceptaciones vigentes (solo lectura)."""
+        from . import versions as V
+
+        d = self._dir(pid)
+        run = self._last_run(d) or {}
+        st = (run.get("stages") or {}).get("source") or {}
+        rep = d / "stages" / "source" / str(st.get("key")) / "source.json"
+        data = _read_json(rep) if rep.is_file() else {}
+        scripts = data.get("scripts") or {}
+        src = self._project(pid).source
+        texts = V.read_texts(src.kind, src.path) if scripts.get("unverified") else {}
+        return {
+            "analysed": bool(data),
+            "exporter_version": str(
+                (data.get("model_info") or {}).get("ExporterVersion") or ""
+            ),
+            "unverified": V.describe(scripts, texts, V.local_sources()),
+            "exported": self._unverified_export(d, scripts) is not None,
+            "accepted": V.accepted(),
+        }
+
+    def _unverified_export(self, d: Path, scripts: dict[str, Any]) -> str | None:
+        """Último intento sin bloqueos exportado con los scripts sin verificar que el proyecto usa ahora."""
+        from . import versions as V
+
+        used = [s["sha256"] for s in scripts.get("unverified", []) if s.get("used")]
+        for a in sorted((d / "exports").glob("[0-9][0-9][0-9]"), reverse=True):
+            if V.exported_unverified(a / "export_report.json", used):
+                return a.name
+        return None
+
+    def versions_accept(self, pid: str, body: dict[str, Any]) -> dict[str, Any]:
+        from src.importers.script_equivalences import EquivalenceError
+
+        from . import versions as V
+
+        if body.get("confirm") is not True:
+            raise WorkspaceError(
+                "aceptar una versión afecta a todos los coches: confírmalo (confirm: true)"
+            )
+        checks = body.get("checks") or {}
+        missing = [c for c in V.CHECKS if checks.get(c) is not True]
+        if missing:
+            raise WorkspaceError(
+                f"faltan comprobaciones en el juego: {', '.join(missing)}"
+            )
+        d = self._idle(pid, "aceptar una versión")
+        if not self._project(pid).allow_unverified_scripts:
+            raise WorkspaceError(
+                "activa antes «Convertir de todos modos» en este proyecto"
+            )
+        info = self.versions_info(pid)
+        src = self._project(pid).source
+        scripts = {
+            "unverified": [
+                {k: v for k, v in s.items() if k != "diff"} for s in info["unverified"]
+            ]
+        }
+        attempt = self._unverified_export(d, scripts)
+        if attempt is None:
+            raise WorkspaceError(
+                "exporta y prueba antes un coche con esta versión, sin errores"
+            )
+        try:
+            done = V.accept_all(
+                scripts,
+                V.read_texts(src.kind, src.path),
+                info["exporter_version"],
+                {"attempt": attempt, "checks": list(V.CHECKS)},
+            )
+        except EquivalenceError as exc:
+            raise WorkspaceError(str(exc)) from None
+        if not done:
+            raise WorkspaceError("no hay ningún script pendiente de aceptar en uso")
+        self._reviews.clear()
+        return {"accepted": [e["id"] for e in done]}
+
+    def versions_revoke(self, body: dict[str, Any]) -> dict[str, Any]:
+        from src.importers.script_equivalences import EquivalenceError
+
+        from . import versions as V
+
+        if body.get("confirm") is not True:
+            raise WorkspaceError(
+                "retirar una versión vuelve a bloquear sus coches: confírmalo (confirm: true)"
+            )
+        try:
+            entry = V.revoke(str(body.get("id") or ""))
+        except EquivalenceError as exc:
+            raise WorkspaceError(str(exc)) from None
+        self._reviews.clear()
+        return {"revoked": entry["supersedes"]}
 
     def _has_manual_gearbox(self, d: Path, run: dict[str, Any]) -> bool:
         """¿Caja manual o secuencial? (hecho ``ir.drivetrain.gearbox.kind`` de la última etapa «attributes»)."""
@@ -2292,10 +2412,11 @@ class Workspace:
         from src.pipeline.physics_preview import load_vehicle_dir, load_vehicle_zip
 
         s = project.source
+        allow = project.allow_unverified_scripts
         if s.kind == "dir":
-            return load_vehicle_dir(Path(s.path), s.pc)
+            return load_vehicle_dir(Path(s.path), s.pc, allow)
         return load_vehicle_zip(
-            Path(s.path), Path(s.common_zip) if s.common_zip else None, s.pc
+            Path(s.path), Path(s.common_zip) if s.common_zip else None, s.pc, allow
         )
 
     def _resolved(self, pid: str):
