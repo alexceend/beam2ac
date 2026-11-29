@@ -329,6 +329,13 @@ PAIRS: list[tuple[str, str]] = [
     ),
     ("Revisa las opciones y comienza", "Review the options and start"),
     ("Comenzar la conversión", "Start the conversion"),
+    (
+        "Este coche tiene varias configuraciones: elige cuál convertir.",
+        "This car has several configurations: choose which one to convert.",
+    ),
+    ("Crear el proyecto", "Create the project"),
+    ("Creando el proyecto…", "Creating the project…"),
+    ("No se pudo crear el proyecto:", "The project could not be created:"),
     ("Ajustes", "Settings"),
     ("Guardar ajustes", "Save settings"),
     ("Ajustes guardados", "Settings saved"),
@@ -1315,8 +1322,8 @@ PAIRS: list[tuple[str, str]] = [
         "The Assetto Corsa path is missing (the driver is taken from it): set it in Settings (gear in the top bar).",
     ),
     (
-        "Sin esta ruta no se puede tomar el piloto sentado ni sus manos, ni comprobar si el car_id ya está instalado: los botones «Comenzar la conversión» y «Exportar» quedan desactivados.",
-        "Without this path the seated driver and hands cannot be taken, nor can it be checked whether the car_id is already installed: the “Start the conversion” and “Export” buttons stay disabled.",
+        "Sin esta ruta no se puede tomar el piloto sentado ni sus manos, ni comprobar si el car_id ya está instalado: el botón «Exportar» queda desactivado.",
+        "Without this path the seated driver and hands cannot be taken, nor can it be checked whether the car_id is already installed: the “Export” button stays disabled.",
     ),
     (
         "Solo se usa para medir neumáticos y aerodinámica con BeamNG; sin ella esas medidas no están disponibles. Convertir no la necesita.",

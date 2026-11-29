@@ -326,7 +326,10 @@ class TestConvert(unittest.TestCase):
                 urllib.request.urlopen(req)
             self.assertEqual(cm.exception.code, 400)
             with urllib.request.urlopen(url + "/static/desktop.js") as r:
-                self.assertIn("/api/convert", r.read().decode("utf-8"))
+                # Inicio ya no convierte: importar solo crea el proyecto
+                js = r.read().decode("utf-8")
+                self.assertIn("/api/projects", js)
+                self.assertNotIn("/api/convert", js)
         finally:
             server.shutdown()
             server.server_close()

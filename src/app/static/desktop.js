@@ -100,16 +100,16 @@ const massChoiceFor = (path, pc) => (MASS_CHOICE && MASS_CHOICE.path === path &&
 const MASS_LABEL = { measured: "continuar con la masa calculada", declared: "usar la masa que declara Automation", manual: "masa introducida a mano" };
 async function chooseMass(r, value) {
   MASS_CHOICE = { path: r.path, pc: r.config || null, value };
-  await analyze(r.path, r.config, r.driver_mass, document.querySelector("#analysis form"));
+  await importSource(r.path, r.config);
 }
-function massNotice(r) {
+function massNotice(r, canChoose) {
   const m = r.mass_conflict, c = m.choice;
   const below = m.difference_kg < 0;
   return el("div", { class: c ? "notice ok" : "notice err" },
     el("strong", {}, below ? "La masa calculada está por debajo de la declarada. " : "La masa calculada está por encima de la declarada. "),
     `${m.measured_kg} kg frente a ${m.declared_kg} kg (${m.difference_kg > 0 ? "+" : ""}${m.difference_kg} kg). `,
     c ? ["Elección: ", MASS_LABEL[c.mode], c.mode === "manual" ? ` (${c.kg} kg). ` : ". "] : "Hay que decidir qué masa usar. ",
-    el("button", { class: "secondary", type: "button", onclick: () => massDialog(r) }, c ? "Cambiar la elección" : "Decidir la masa"));
+    canChoose ? el("button", { class: "secondary", type: "button", onclick: () => massDialog(r) }, c ? "Cambiar la elección" : "Decidir la masa") : null);
 }
 function massDialog(r) {
   const m = r.mass_conflict;
@@ -549,15 +549,12 @@ function analysisView(r, withCreate) {
     el("h3", {}, id.name || r.vehicle),
     el("p", { class: "muted small" }, `${id.source_tool || "origen desconocido"} · exportador ${id.exporter_version || "—"} · ${r.path}`),
     withCreate
-      ? el("div", { class: r.exportable_today ? "notice ok" : "notice err" },
-        r.exportable_today ? "Coche compatible: la conversión empieza automáticamente."
-          : !r.in_scope ? el("div", {}, el("strong", {}, "Este coche no se puede convertir. "),
-            "Solo se convierten coches creados en Automation y exportados a BeamNG; este parece un coche original de BeamNG u otro mod.")
-          : el("div", {}, el("strong", {}, "Este coche todavía no se puede convertir. "), `Faltan ${r.blockers.length} datos físicos que el conversor no sabe obtener de él.`))
+      ? (r.in_scope ? null : el("div", { class: "notice err" }, el("strong", {}, "Este coche no se puede convertir. "),
+        "Solo se convierten coches creados en Automation y exportados a BeamNG; este parece un coche original de BeamNG u otro mod."))
       : [r.in_scope ? null : el("div", { class: "notice err" }, r.scope_note),
         el("div", { class: r.exportable_today ? "notice ok" : "notice err" },
           r.exportable_today ? "Sin bloqueos de exportación conocidos." : `Hoy no se puede exportar completo: ${r.blockers.length} claves críticas sin valor.`)],
-    r.mass_conflict ? massNotice(r) : null,
+    r.mass_conflict ? massNotice(r, withCreate) : null,
     el("div", { class: "kpis" }, Object.keys(COV_ES).map((k) => kpi(cov[k], COV_ES[k]))),
     el("p", { class: "muted small" }, r.note),
     el("div", { class: "grid2" },
@@ -575,41 +572,6 @@ function analysisView(r, withCreate) {
     for (let n = out.querySelector(".kpis"); n;) { const nx = n.nextSibling; det.append(n); n = nx; }
     out.append(det);
   }
-  if (withCreate && !r.in_scope) return out;  // sin formulario: no hay nada que convertir
-  if (withCreate) {
-    // un formulario, dos acciones: convertir de un paso (G2.28) o solo crear el proyecto
-    const f = el("form", { class: "card", onsubmit: (e) => { e.preventDefault(); (e.submitter && e.submitter.value === "create" ? createFromAnalysis : startConvert)(r, e.target); } },
-      el("div", { class: "row" },
-        el("div", {}, el("label", {}, "Nombre del proyecto (vacío al convertir: se elige uno libre)"),
-          el("input", { name: "name", type: "text", value: r.vehicle.toLowerCase().replace(/[^a-z0-9_.-]/g, "_").slice(0, 60) })),
-        el("div", {}, el("label", {}, "car_id del coche en Assetto Corsa *"),
-          el("input", { name: "car_id", type: "text", required: true, pattern: "beam2ac_[a-z0-9_]+", value: r.default_car_id, oninput: () => checkCarId(f, r) }))),
-      el("div", { class: "idbox" }),
-      el("div", { class: "row" },
-        el("div", {}, el("label", {}, "Configuración (.pc)"),
-          el("select", { name: "pc" }, r.configs.map((c) => el("option", { value: c, selected: c === r.config }, c)))),
-        el("div", {}, el("label", {}, "Piloto (kg) *"), 
-          // G2.29.2: cambiar la masa repite el análisis; «Convertir» siempre parte del análisis de la masa mostrada
-          el("input", { name: "driver_mass", type: "number", min: "0", max: "150", step: "any", required: true, value: String(r.driver_mass), onchange: () => analyze(r.path, f.pc.value, f.driver_mass.value, f) }))),
-      el("label", {}, "Carpeta de destino (opcional; cualquier carpeta que no sea de AC ni de BeamNG). Vacía: el paquete queda en exports/ del proyecto. Nunca se instala en el juego."),
-      el("div", { class: "actions" },
-        el("input", { name: "dest", type: "text", value: (SETTINGS.saved || {}).export_dir || "", placeholder: "carpeta de tu elección para las entregas", style: "flex:1;min-width:280px" }),
-        window.pywebview ? el("button", { class: "secondary", type: "button", onclick: async () => { const p = await window.pywebview.api.pick_folder(); if (p) f.dest.value = p; } }, "Elegir destino…") : null),
-      el("p", { class: "muted small" }, "La ruta de Assetto Corsa se toma de Ajustes: de ahí sale el piloto sentado y sus manos (solo se lee). El coche siempre lleva volante y piloto; como usa material del juego original, el paquete es solo para tu equipo: no se puede compartir ni publicar. Después puedes ajustar cámaras y piloto en «Vista 3D»."),
-      acRoot() ? null : el("div", { class: "notice err" }, AC_MSG),
-      r.audio && r.audio.present ? el("p", { class: "muted small" }, "Sonido: el motor sonará con el audio del coche; el banco de sonido se genera solo.") : null,
-      r.exportable_today ? null : el("div", { class: "notice err" }, "Conversión desactivada: el análisis encontró errores bloqueantes (ver «Claves críticas sin valor»). Puede crear el proyecto y resolverlos con decisiones."),
-      el("div", { class: "actions" },
-        el("button", { class: "primary lockable", type: "submit", value: "convert", disabled: !r.exportable_today || !acRoot() }, "Comenzar la conversión"),
-        el("button", { class: "secondary", type: "submit", value: "create" }, "Solo crear el proyecto"),
-        el("span", { id: "an-msg", class: "small" })));
-    const bv = r.exportable_today ? benchView(r, f) : null;
-    if (bv) out.append(bv);
-    out.append(el("div", { id: "convbox" }), el("details", { open: true }, el("summary", {}, "Opciones de conversión"), f));
-    if (r.car_id_check) showCarId(f, r, r.car_id_check);
-    // la conversión NO arranca sola: primero se fijan las opciones (piloto, destino, audio…)
-    if (r.exportable_today) checkCarId(f, r);
-  }
   return out;
 }
 // Al analizar un origen solo se conoce el estado de los WAV y del plan; el banco de sonido se genera al exportar
@@ -623,64 +585,6 @@ function audioView(a) {
     el("p", { class: "muted small" }, "El banco de sonido del motor se genera al exportar; aquí solo se comprueban los WAV."),
     (a.warnings || []).length ? el("ul", { class: "small" }, a.warnings.map((w) => el("li", {}, w))) : null,
     (a.dropped || []).length ? el("details", {}, el("summary", {}, `Muestras descartadas (${a.dropped.length})`), table(["Archivo", "rpm", "Motivo"], a.dropped.map((x) => [x.file, x.rpm, x.reason]))) : null);
-}
-// G2.29.1: el conflicto de car_id se avisa antes de «Convertir»; el servidor lo sigue rechazando igual
-function showCarId(f, r, c) {
-  if (c.car_id !== f.car_id.value.trim()) return;  // respuesta de un valor que ya cambió
-  f.dataset.idConflict = c.ok ? "" : "1";
-  f.querySelector("button[value=convert]").disabled = !r.exportable_today || !c.ok;
-  f.querySelector(".idbox").replaceChildren(c.ok
-    ? el("div", { class: "muted small" }, c.checked ? `Identificador libre en ${c.ac_root}.` : "Assetto Corsa no encontrado: no se pudo comprobar si el identificador ya está instalado.")
-    : el("div", { class: "notice err" }, el("strong", {}, "Conversión desactivada por el car_id: "), c.reason,
-      c.suggestion ? el("div", { class: "actions" }, el("button", { class: "secondary", type: "button", onclick: () => { f.car_id.value = c.suggestion; checkCarId(f, r); } }, `Usar ${c.suggestion}`)) : null));
-}
-async function checkCarId(f, r) {
-  try { showCarId(f, r, await api(`/api/car_id?car_id=${encodeURIComponent(f.car_id.value.trim())}`)); } catch (e) { /* el bloqueo real está en /api/convert */ }
-}
-async function startConvert(r, f) {
-  const box = $("convbox");
-  const body = { path: r.path, pc: f.pc.value || null, name: null, car_id: f.car_id.value.trim(),
-    driver_mass: f.driver_mass.value, analysis_driver_mass: r.driver_mass, mass_choice: massChoiceFor(r.path, (f.pc && f.pc.value) || r.config || null), dest: f.dest.value.trim() || null, ac_root: acRoot() };
-  let job;
-  if (!confirm("Se creará el proyecto, se ejecutará la conversión y se escribirán los archivos de salida. ¿Continuar?")) return;
-  try { job = await api("/api/convert", { ...body, confirm: true }); }
-  catch (e) { box.replaceChildren(el("div", { class: "notice err" }, e.message)); return; }
-  for (const b of f.querySelectorAll("button[type=submit]")) b.disabled = true;  // una conversión cada vez
-  const release = externalBusy("Conversión iniciada");
-  const head = el("div", { class: "notice" }, "Conversión en curso… (el modelo 3D puede tardar un par de minutos)");
-  const log = el("pre", { class: "log" });
-  const res = el("div", {});
-  // G2.29: cancelar se atiende entre etapas
-  const stop = el("button", { class: "secondary", type: "button", onclick: async () => {
-    try { await api("/api/cancel", { job: job.id }); stop.disabled = true; stop.textContent = "Cancelando al terminar la etapa en curso…"; } catch (e) { toast(e.message, "warn"); } } }, "Cancelar conversión");
-  box.replaceChildren(head, stop, el("details", {}, el("summary", {}, "Registro"), log), res);
-  const tick = async () => {
-    let j;
-    try { j = await api(`/api/job?id=${job.id}`); } catch (e) { head.textContent = e.message; release(); return; }
-    log.textContent = j.log.join("\n"); log.scrollTop = log.scrollHeight;
-    if (j.log.length) head.textContent = `Conversión en curso… ${j.log.filter((l) => /^\d\/4 /.test(l)).pop() || ""}`;
-    if (j.status === "en_curso") { setTimeout(tick, 1000); return; }
-    release();
-    for (const b of f.querySelectorAll("button[type=submit]")) b.disabled = b.value === "convert" && (!r.exportable_today || f.dataset.idConflict === "1");
-    loadWorkspace(); stop.remove();
-    if (j.status === "cancelada") { head.className = "notice"; head.textContent = "Conversión cancelada."; return; }
-    if (j.status !== "hecha") { head.className = "notice err"; head.textContent = `Conversión fallida: ${j.error}`; return; }
-    const x = j.result, ok = x.verdict !== "bloqueado";
-    head.className = "notice " + (ok ? "ok" : "err");
-    if (ok) {
-      head.textContent = `Coche convertido: ${x.car_id}. Ajusta ahora las cámaras y los ojos del piloto.`;
-      toast(`Coche convertido en ${x.output}`, "ok");
-      await loadWorkspace(); await openProject(x.project); selectTab("vista");
-      return;
-    }
-    head.replaceChildren("No se pudo convertir este coche.",
-      el("div", { class: "small" }, "El conversor encontró problemas que impiden generar un coche utilizable."));
-    res.replaceChildren(...[
-      x.errors.length ? table(["código", "atributo", "detalle"], x.errors.map((i) => [i.code, i.target, i.detail])) : null,
-      el("div", { class: "actions" },
-        el("button", { class: "secondary", type: "button", onclick: async () => { await openProject(x.project); selectTab("resultados"); showAttempt(x.attempt); } }, "Ver detalles"))].filter(Boolean));
-  };
-  setTimeout(tick, 700);
 }
 // G2.46: bancos de BeamNG (neumáticos, aerodinámica). Misma lógica que `python -m src.bench`.
 const BENCH_ES = { tyres: "neumáticos", aero: "aerodinámica" };
@@ -772,51 +676,54 @@ function followBench(job, r, f, box, status, log, actions) {
     if (j.status === "cancelada") { head.className = "notice"; head.textContent = "Banco cancelado (estado: incompleto, nada se registró como medida). Las sesiones terminadas se conservan: al medir de nuevo se reanuda."; for (const b of actions.querySelectorAll("button")) b.disabled = false; return; }
     if (j.status !== "hecha") { head.className = "notice err"; head.textContent = `Banco fallido (estado: fallido): ${j.error}`; for (const b of actions.querySelectorAll("button")) b.disabled = false; return; }
     head.className = "notice ok"; head.textContent = `Medida escrita (${j.result.measurement}). Reanalizando el vehículo…`;
-    await analyze(r.path, (f.pc && f.pc.value) || r.config, f.driver_mass ? f.driver_mass.value : null, f);
+    await renderDiagnostico();
   };
   setTimeout(tick, 700);
 }
-// Importar (carpeta o zip): crea el proyecto directamente con valores por defecto y lo abre.
-// Si el coche está fuera de alcance, hay un conflicto de masa por decidir o falla la creación,
-// se queda el análisis en pantalla (con su formulario) como antes.
-async function importSource(path) {
-  await analyze(path, null, null, null, true);
-}
-async function autoCreate(r) {
-  const base = (r.vehicle.toLowerCase().replace(/[^a-z0-9_.-]/g, "_").slice(0, 56) || "coche");
-  for (let n = 1; n <= 20; n++) {
-    const name = n === 1 ? base : `${base}-${n}`;
-    try {
-      const p = await api("/api/projects", { name, kind: r.kind, path: r.path, pc: r.config || null,
-        driver_mass: r.driver_mass, mass_choice: massChoiceFor(r.path, r.config || null), notes: "importado" });
-      toast(`Proyecto ${p.id} creado`, "ok");
-      await loadWorkspace(); await openProject(p.id);
-      return true;
-    } catch (e) { if (!/ya existe/.test(e.message)) { toast(e.message, "warn"); return false; } }
-  }
-  return false;
-}
-async function analyze(path, pc, mass, keep, auto) {
+// Importar (carpeta o zip): crea el proyecto con valores por defecto y lo abre. Inicio no convierte nada: solo
+// pregunta lo que no puede decidir (configuración .pc, masa en conflicto) o explica por qué no hay proyecto.
+async function importSource(path, pc) {
   const box = $("analysis");
-  const kept = keep ? ["name", "car_id", "dest"].map((k) => [k, keep[k].value]) : [];  // lo ya escrito sobrevive al reanálisis
   box.replaceChildren(skeleton(4, "Analizando…"));
+  const mass = (SETTINGS.saved || {}).driver_mass ?? 70;
   try {
     const mc = massChoiceFor(path, pc || null);
-    const r = await api(`/api/inspect?path=${encodeURIComponent(path)}${pc ? "&pc=" + encodeURIComponent(pc) : ""}${mass != null ? "&driver_mass=" + encodeURIComponent(mass) : ""}${mc ? "&mass_choice=" + encodeURIComponent(mc) : ""}`);
-    if (auto && r.ok && r.in_scope && !(r.mass_conflict && !r.mass_conflict.choice) && await autoCreate(r)) { box.replaceChildren(); return; }
-    box.replaceChildren(analysisView(r, r.ok));
-    const f = box.querySelector("form");
-    if (f) { for (const [k, v] of kept) f[k].value = v; if (keep) checkCarId(f, r); }
-    if (r.ok && r.mass_conflict && !r.mass_conflict.choice) massDialog(r);  // aviso flotante: hay que decidir
+    const r = await api(`/api/inspect?path=${encodeURIComponent(path)}${pc ? "&pc=" + encodeURIComponent(pc) : ""}&driver_mass=${encodeURIComponent(mass)}${mc ? "&mass_choice=" + encodeURIComponent(mc) : ""}`);
+    if (!pc && (r.configs || []).length > 1) { box.replaceChildren(configPicker(r)); return; }
+    if (r.ok && r.in_scope && !(r.mass_conflict && !r.mass_conflict.choice)) { await createProject(r); return; }
+    box.replaceChildren(analysisView(r, true));
+    if (r.ok && r.in_scope) massDialog(r);  // aviso flotante: hay que decidir
   } catch (e) { box.replaceChildren(el("div", { class: "notice err" }, e.message)); }
 }
-async function createFromAnalysis(r, f) {
-  const body = { name: f.name.value.trim(), kind: r.kind, path: r.path, pc: (f.pc && f.pc.value) || r.config || null, driver_mass: f.driver_mass.value, mass_choice: massChoiceFor(r.path, (f.pc && f.pc.value) || r.config || null), notes: "creado desde el análisis previo" };
-  try {
-    const p = await api("/api/projects", body);
-    toast(`Proyecto ${p.id} creado`, "ok");
-    await loadWorkspace(); openProject(p.id);
-  } catch (e) { $("an-msg").textContent = e.message; $("an-msg").className = "small warn"; }
+function configPicker(r) {
+  const sel = el("select", { "aria-label": "Configuración (.pc)" }, r.configs.map((c) => el("option", { value: c }, c)));
+  return el("div", { class: "notice" }, el("strong", {}, "Este coche tiene varias configuraciones: elige cuál convertir."),
+    el("div", { class: "actions" }, sel, el("button", { class: "primary", type: "button", onclick: () => importSource(r.path, sel.value) }, "Crear el proyecto")));
+}
+async function createProject(r) {
+  const box = $("analysis");
+  box.replaceChildren(skeleton(4, "Creando el proyecto…"));
+  let p;
+  try { p = await postProject(r); }
+  catch (e) {
+    box.replaceChildren(el("div", { class: "notice err" }, el("strong", {}, "No se pudo crear el proyecto: "), e.message,
+      el("div", { class: "actions" }, el("button", { class: "primary", type: "button", onclick: () => createProject(r) }, "Crear el proyecto"))), analysisView(r, true));
+    return;
+  }
+  box.replaceChildren();
+  toast(`Proyecto ${p.id} creado`, "ok");
+  await loadWorkspace(); await openProject(p.id);
+}
+// nombre libre: el del vehículo y, si ya existe, con sufijo (nunca se sobrescribe un proyecto)
+async function postProject(r) {
+  // el nombre debe empezar por letra o dígito (NAME en workspace.py)
+  const base = r.vehicle.toLowerCase().replace(/[^a-z0-9_.-]/g, "_").replace(/^[^a-z0-9]+/, "").slice(0, 56) || "coche";
+  for (let n = 1; ; n++) {
+    try {
+      return await api("/api/projects", { name: n === 1 ? base : `${base}-${n}`, kind: r.kind, path: r.path, pc: r.config || null,
+        driver_mass: r.driver_mass, mass_choice: massChoiceFor(r.path, r.config || null), notes: "importado" });
+    } catch (e) { if (n >= 20 || !/ya existe/.test(e.message)) throw e; }
+  }
 }
 const acRoot = () => (SETTINGS.effective || {}).ac_root || null;  // la ruta de AC se guarda solo en Ajustes
 const AC_MSG = "Falta la ruta de Assetto Corsa (de ella se toma el piloto): indícala en Ajustes (rueda de la barra superior).";
@@ -856,7 +763,7 @@ $("dlg-welcome").addEventListener("close", async () => {
 $("welcome-open").addEventListener("click", () => { $("dlg-welcome").close(); $("dlg-settings").showModal(); });
 // Aviso naranja en Inicio: rutas de Ajustes sin guardar y qué dejaría de funcionar sin ellas
 const SETUP_NEEDS = [
-  ["ac_root", "Assetto Corsa", "Sin esta ruta no se puede tomar el piloto sentado ni sus manos, ni comprobar si el car_id ya está instalado: los botones «Comenzar la conversión» y «Exportar» quedan desactivados."],
+  ["ac_root", "Assetto Corsa", "Sin esta ruta no se puede tomar el piloto sentado ni sus manos, ni comprobar si el car_id ya está instalado: el botón «Exportar» queda desactivado."],
   ["beamng_root", "BeamNG.drive", "Solo se usa para medir neumáticos y aerodinámica con BeamNG; sin ella esas medidas no están disponibles. Convertir no la necesita."],
 ];
 function renderSetupWarn() {
@@ -920,7 +827,8 @@ async function renderDiagnostico() {
   try {
     const r = await api(`/api/inspect?project=${encodeURIComponent(pid)}&path=${encodeURIComponent(s.path)}${s.pc ? "&pc=" + encodeURIComponent(s.pc) : ""}`);
     if (pid !== CURRENT) return; // se cambió de proyecto mientras se analizaba
-    box.replaceChildren(el("p", { class: "muted small" }, "Análisis con el catálogo de reglas (sin las decisiones del proyecto; estas se ven en «Atributos y decisiones»)."), analysisView(r, false));
+    box.replaceChildren(el("p", { class: "muted small" }, "Análisis con el catálogo de reglas (sin las decisiones del proyecto; estas se ven en «Atributos y decisiones»)."), analysisView(r, false),
+      ...[r.ok ? benchView(r, { pc: s.pc ? { value: s.pc } : null }) : null].filter(Boolean));  // medidas opcionales en BeamNG
   } catch (e) { if (pid === CURRENT) box.replaceChildren(el("div", { class: "notice err" }, e.message)); }
 }
 
