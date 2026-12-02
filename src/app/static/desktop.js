@@ -986,16 +986,34 @@ function extrasBlock() {
       const upd = () => { const n = box.querySelectorAll("input[name=compound]:checked").length; count.textContent = n ? ` (${n} marcados)` : " (ninguno)"; };
       const dd = el("details", { class: "dropdown", onchange: upd }, el("summary", {}, "Tipos de compuesto", count),
         el("div", { class: "dropdown-list" }, r.compounds.map((c) => el("label", { class: "opt", title: c.ok ? `plantilla de ${c.car}` : c.reason },
-          el("input", { type: "checkbox", name: "compound", value: c.id, disabled: !c.ok }), ` ${c.label}`,
-          c.ok ? null : el("span", { class: "opt-help" }, c.reason)))));
+          // «Street» es obligatorio: siempre marcado y de solo lectura (sin él los neumáticos del coche no funcionan en AC)
+          el("input", { type: "checkbox", name: "compound", value: c.id, disabled: !c.ok || c.id === "street", checked: c.id === "street" }), ` ${c.label}`,
+          c.id === "street" ? el("span", { class: "opt-help" }, c.ok ? "Obligatorio: siempre se incluye" : `Obligatorio, pero no disponible: ${c.reason}`) : c.ok ? null : el("span", { class: "opt-help" }, c.reason)))));
       box.replaceChildren(dd); upd();
+      // sin ningún coche de Kunos desempaquetado: botón que desempaqueta UNO en una copia local (output/), sin tocar AC
+      if (r.compounds.some((c) => c.id === "street" && c.can_unpack)) {
+        const msg = el("span", { class: "muted small" }, "Falta un coche de Kunos con el data/ desempaquetado: de él se toma el neumático street.");
+        const btn = el("button", { type: "button", class: "secondary", onclick: async () => {
+          if (!confirm("AVISO: solo continúa si Assetto Corsa es una copia TUYA, legítimamente adquirida. Los archivos del juego no son nuestros ni se distribuyen: esto solo automatiza, 100 % en local, lo que harías a mano con herramientas como Content Manager. Se descifrará el data.acd de UN coche de tu instalación y se guardará una copia local de su carpeta data en la carpeta output de esta aplicación (no se modifica el juego y la copia no se puede compartir). ¿Confirmas que los archivos son tuyos y quieres continuar?")) return;
+          btn.disabled = true;
+          try { const u = await api("/api/unpack_ac", { confirm: true, ac_root: acRoot() }); toast(`Desempaquetado ${u.car}`, "ok"); load(); }
+          catch (e) { toast(e.message, "warn"); btn.disabled = false; }
+        } }, "Desempaquetar un coche de AC");
+        box.append(el("div", { class: "actions" }, btn, msg),
+          el("p", { class: "muted small hint" }, "Solo si Assetto Corsa es una copia tuya, adquirida legítimamente. Los archivos del juego no son nuestros ni se distribuyen: es solo una automatización 100 % local."));
+      }
     } catch (e) { box.textContent = e.message; }
   };
   load();
   const lv = (name, v) => el("input", { name, type: "number", min: "2", max: "20", step: "1", value: String(v), style: "width:5em", "aria-label": "Niveles" });
   // los niveles solo se muestran con la casilla marcada
+  // al marcar la ayuda se elige cómo se regula en boxes: por niveles o como interruptor (on/off)
   const withLevels = (label, name, help, levelsName, levelsLabel) => {
-    const lab = el("label", { class: "small", hidden: true }, levelsLabel, lv(levelsName, 8));
+    const num = lv(levelsName, 8);
+    const numLab = el("label", { class: "small" }, levelsLabel, num);
+    const style = el("select", { name: `${name}_style`, "aria-label": "Tipo de regulación", onchange: () => { numLab.hidden = style.value !== "levels"; } },
+      el("option", { value: "levels" }, "Por niveles"), el("option", { value: "toggle" }, "Interruptor (on/off)"));
+    const lab = el("div", { class: "small", hidden: true }, "Tipo:", style, " ", numLab);
     const cb = el("input", { type: "checkbox", name, onchange: () => { lab.hidden = !cb.checked; } });
     return [el("label", { class: "opt" }, cb, ` ${label}`, el("span", { class: "opt-help" }, help)), lab];
   };
@@ -1020,8 +1038,8 @@ function extrasBlock() {
         el("span", { class: "opt-help" }, "Marcado: se añaden los mapas normales reales de BeamNG a los materiales sin reflejo propio (la pintura y los cristales no los usan). Sin probar en AC: el convenio de la normal puede estar invertido.")),
       animEditor()),
     el("section", { class: "xsec" }, el("h4", {}, "ABS, Control de tracción, Frenada y Tipo de cambio"),
-      ...withLevels("ABS en el setup", "x_abs", "Marcado: podrás ajustar el ABS (el sistema que evita que las ruedas se bloqueen al frenar) en boxes, con tantos niveles como indiques. Desmarcado: el coche no lleva ABS regulable. Es una plantilla de diseño, no una copia medida del coche original.", "x_abs_levels", "Niveles de ABS "),
-      ...withLevels("Control de tracción en el setup", "x_tc", "Marcado: podrás ajustar el control de tracción (evita que las ruedas motrices patinen al acelerar) en boxes. Desmarcado: sin control de tracción regulable. También es una plantilla de diseño.", "x_tc_levels", "Niveles de control de tracción "),
+      ...withLevels("ABS en el setup", "x_abs", "Marcado: el ABS (el sistema que evita que las ruedas se bloqueen al frenar) se regula en boxes por niveles (tantos como indiques) o como interruptor on/off, según elijas. Desmarcado: el coche no lleva ABS regulable. Es una plantilla de diseño, no una copia medida del coche original.", "x_abs_levels", "Niveles de ABS "),
+      ...withLevels("Control de tracción en el setup", "x_tc", "Marcado: el control de tracción (evita que las ruedas motrices patinen al acelerar) se regula en boxes por niveles o como interruptor on/off, según elijas. Desmarcado: sin control de tracción regulable. También es una plantilla de diseño.", "x_tc_levels", "Niveles de control de tracción "),
       el("label", { class: "opt" }, el("input", { type: "checkbox", name: "x_bias" }), " Reparto de frenada en el setup",
         el("span", { class: "opt-help" }, "Marcado: en boxes podrás repartir la fuerza de frenado entre eje delantero y trasero (de −15 a +10 puntos sobre el valor del coche). Desmarcado: el reparto queda fijo.")),
       DETAIL && DETAIL.has_manual_gearbox
@@ -1129,8 +1147,8 @@ async function startExport(f, opts = {}) {  // opts: ver trackJob (conversión g
     if (Number(f.driver_mass.value) !== Number(DETAIL.driver_mass_kg)) await api("/api/driver_mass", { project: CURRENT, driver_mass: f.driver_mass.value });
   } catch (e) { fail(e); return; }
   const extras = {
-    abs: f.x_abs.checked, abs_levels: Number(f.x_abs_levels.value) || 0,
-    tc: f.x_tc.checked, tc_levels: Number(f.x_tc_levels.value) || 0,
+    abs: f.x_abs.checked, abs_levels: f.x_abs_style.value === "toggle" ? 0 : Number(f.x_abs_levels.value) || 0,
+    tc: f.x_tc.checked, tc_levels: f.x_tc_style.value === "toggle" ? 0 : Number(f.x_tc_levels.value) || 0,
     tyre_compounds: [...f.querySelectorAll("input[name=compound]:checked")].map((c) => c.value),
     ...(f.x_shifter ? { shifter: f.x_shifter.checked } : {}),
     turbo: !!(f.x_turbo && f.x_turbo.checked), setup_brake_bias: f.x_bias.checked,

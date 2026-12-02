@@ -515,6 +515,35 @@ def _graphics_offset(
     return car_ini_text
 
 
+def _inertia_box(
+    car_ini_text: str, kn5: Path, issues: list[Issue], added: list[dict[str, Any]]
+) -> str:
+    """``[BASIC] INERTIA`` (caja de inercia ancho, alto, largo) medida en el KN5; un atributo ya resuelto manda."""
+    from src.ac import cockpit_config, inertia_box
+
+    if _ini_get(car_ini_text, "BASIC", "INERTIA") is not None:
+        return car_ini_text
+    try:
+        dims = inertia_box.measure(kn5)
+        text = cockpit_config.add_basic_line(
+            car_ini_text, "INERTIA", inertia_box.line(dims)
+        )
+    except (ValueError, OSError, cockpit_config.CockpitConfigError) as exc:
+        issues.append(
+            Issue("warning", "coherencia.inertia_box", f"sin caja de inercia: {exc}")
+        )
+        return car_ini_text
+    added.append(
+        {
+            "key": "[BASIC] INERTIA",
+            "stage": "model",
+            "rule": "src.ac.inertia_box.measure (envolvente del KN5)",
+            "value": [round(d, 3) for d in dims],
+        }
+    )
+    return text
+
+
 def _apply_camera_edits(cams: Any, eyes: Any, edits: dict, go: Any) -> Any:
     """Sustituye ojos/capó/parachoques por los ajustes del usuario (G2.32). KN5 → cuerpo:
     valor = KN5 + GRAPHICS_OFFSET (como ``cameras.compute_cameras``)."""
@@ -668,6 +697,9 @@ def collect(
             data_texts[p.name] = p.read_text(encoding="utf-8")
             files.append(PackageFile(f"data/{p.name}", p.read_bytes(), prov))
         _ensure_auto_shifter(files, data_texts, issues)
+        _apply_semitrailing(
+            files, data_texts, issues, stage_dirs.get("attributes"), ctx
+        )
         _apply_driver_aids(options, files, data_texts, issues)
         # primero la plantilla térmica (sobre el compuesto convertido) y después los compuestos de AC:
         # al revés, WEAR_CURVE de los añadidos hace que apply_tyres crea que ya hay térmica y no la aplique
@@ -682,6 +714,7 @@ def collect(
         _add_usage_notes(issues, ctx, stage_dirs.get("attributes"))
         _apply_setup_items(options, files, data_texts, issues)
         _apply_supports_shifter(options, files, data_texts, issues)
+        _apply_transmission_loss(files, data_texts, issues, ctx)
         sctm = sctm_targets(trace["keys"])
         for b in trace["blockers"]:
             if b["kind"] in ("archivo", "validación"):
@@ -873,6 +906,10 @@ def collect(
             added,
             ctx,
         )
+        if model is not None and model_dir is not None:
+            car_ini_text = _inertia_box(
+                car_ini_text, model_dir / "model.kn5", issues, added
+            )
         eyes = (model or {}).get("drivereyes")
         if model is not None and model_dir is not None:
             from src.ac import driver_seat
@@ -2031,6 +2068,108 @@ def _ensure_auto_shifter(
     )
 
 
+def _apply_semitrailing(
+    files: list[PackageFile],
+    data_texts: dict[str, str],
+    issues: list[Issue],
+    att_dir: Path | None,
+    ctx: dict[str, Any],
+) -> None:
+    """Eje trasero de brazos semitirados (nombre de la pieza de suspensión): ``[REAR]`` según la plantilla del
+    autor (``src.ac.semitrailing``). Sin atributos o sin ese tipo de eje no cambia nada.
+    """
+    if att_dir is None or not (att_dir / "report.json").is_file():
+        return
+    from src.ac import semitrailing
+
+    fact = (
+        _load_json(att_dir / "report.json")
+        .get("facts", {})
+        .get("ir.suspension.axles.rear.label")
+    )
+    if not semitrailing.is_semitrailing((fact or {}).get("value")):
+        return
+    try:
+        text = semitrailing.apply(data_texts["suspensions.ini"])
+    except (KeyError, ValueError) as exc:
+        issues.append(
+            Issue("error", "suspension.semitirado", f"no se aplica la plantilla: {exc}")
+        )
+        return
+    _replace_data(
+        files,
+        data_texts,
+        "suspensions.ini",
+        text,
+        {"semitrailing_template": semitrailing.TEMPLATE_REAR},
+        keep_prov=True,
+    )
+    ctx["semitrailing"] = True
+    issues.append(
+        Issue(
+            "warning",
+            "suspension.semitirado",
+            "brazos semitirados: [REAR] = STRUT con la plantilla del autor (puntos fijos, sin medir ni probar en "
+            "el juego); se conservan muelle, amortiguadores y topes en rueda (puntal vertical, relación 1)",
+        )
+    )
+
+
+# Pérdida de transmisión: AC (Content Manager, «Pérdida de la transmisión», 13 % por defecto) trata data/power.lut como la
+# potencia EN LAS RUEDAS y muestra la del cigüeñal como power.lut / (1 − pérdida). Automation da la potencia del motor
+# (cigüeñal): para que AC muestre la de Automation, power.lut lleva el par × (1 − 0,13). Decisión del autor, 2026-12-02.
+TRANSMISSION_LOSS = 0.13
+
+
+def _apply_transmission_loss(
+    files: list[PackageFile],
+    data_texts: dict[str, str],
+    issues: list[Issue],
+    ctx: dict[str, Any],
+) -> None:
+    """``power.lut`` × (1 − 13 %). La curva del motor (Automation) queda en ``ctx['ui_power_lut']`` para
+    ``ui_car.json`` (cigüeñal, UI); ``power.lut`` es la de ruedas (datos). Tiene que ir después de todo lo que
+    reescribe ``power.lut`` (turbo con lag)."""
+    text = data_texts.get("power.lut")
+    if not text:
+        return
+    ctx.setdefault("ui_power_lut", text)
+    out = []
+    for line in text.splitlines():
+        body, sep, comment = line.partition(";")
+        if "|" in body:
+            x, y = body.split("|", 1)
+            body = f"{x.strip()}|{float(y) * (1 - TRANSMISSION_LOSS):.6g}"
+            line = body + (sep + comment if sep else "")
+        out.append(line)
+    _replace_data(
+        files,
+        data_texts,
+        "power.lut",
+        "\n".join(out) + "\n",
+        {"transmission_loss": TRANSMISSION_LOSS},
+        keep_prov=True,
+    )
+    ctx["transmission_loss"] = TRANSMISSION_LOSS
+    issues.append(
+        Issue(
+            "warning",
+            "motor.validaciones_power_lut",
+            "las validaciones en juego de ac:power.lut (curva del motor) no cubren este paquete: "
+            "la curva lleva la pérdida de transmisión; la regla resuelta sigue siendo la del par del motor",
+        )
+    )
+    issues.append(
+        Issue(
+            "warning",
+            "motor.perdida_transmision",
+            f"power.lut = par del motor de Automation × {1 - TRANSMISSION_LOSS:g} (potencia en ruedas, con "
+            f"{TRANSMISSION_LOSS:.0%} de pérdida); la ficha de la interfaz (ui_car.json) lleva la del motor "
+            "(cigüeñal) como Automation",
+        )
+    )
+
+
 def _apply_driver_aids(
     options: dict[str, Any],
     files: list[PackageFile],
@@ -2486,19 +2625,18 @@ def _apply_tyre_compounds(
             )
         )
         return
-    if not options.get("ac_root"):
+    ac_root = options.get("ac_root") or default_ac_root()
+    if not ac_root:
         issues.append(
             Issue(
                 "error",
                 "neumaticos.compuestos",
-                "falta la ruta de AC: de ahí salen los compuestos",
+                "falta la ruta de AC: de ahí salen los compuestos (el neumático street es obligatorio)",
             )
         )
         return
     try:
-        text, extra, notes = TC.apply(
-            data_texts["tyres.ini"], options["ac_root"], list(ids)
-        )
+        text, extra, notes = TC.apply(data_texts["tyres.ini"], ac_root, list(ids))
     except TC.CompoundError as exc:
         issues.append(Issue("error", "neumaticos.compuestos", str(exc)))
         return
@@ -2658,8 +2796,11 @@ def export_project(
     }
     if driver_aids:
         options["driver_aids"] = dict(driver_aids)
-    if tyre_compounds:
-        options["tyre_compounds"] = list(tyre_compounds)
+    # el neumático «street» de AC es obligatorio (decisión del usuario, 2026-12-02): sin él los
+    # neumáticos del coche no funcionan en el juego; el resto es opcional
+    options["tyre_compounds"] = ["street"] + [
+        c for c in (tyre_compounds or []) if c != "street"
+    ]
     for key, on in (
         ("adjustable_turbo", adjustable_turbo),
         ("setup_brake_bias", setup_brake_bias),

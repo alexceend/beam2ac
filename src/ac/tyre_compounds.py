@@ -13,6 +13,7 @@ coche ni su masa.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -84,22 +85,93 @@ def _find_index(secs: dict[str, dict[str, str]], name: str) -> int | None:
     return None
 
 
+def _load(f: Path, comp: Compound):
+    """``(secciones, índice)`` si ``f`` es un tyres.ini legible con el compuesto de ``comp``; si no, ``None``."""
+    try:
+        secs = parse_ini(f.read_text("utf-8", "replace"))
+    except OSError:
+        return None
+    idx = _find_index(secs, comp.name)
+    return None if idx is None else (secs, idx)
+
+
+def unpacked_dir() -> Path:
+    """Copias locales desempaquetadas por el usuario con el botón de la aplicación (``output/``, fuera de git)."""
+    from src.safe_paths import DEFAULT_OUTPUT_DIR
+
+    return DEFAULT_OUTPUT_DIR / "ac_unpacked"
+
+
 def _source(
     ac_root: Path, comp: Compound
 ) -> tuple[dict[str, dict[str, str]], int, Path]:
-    data = ac_root / "content" / "cars" / comp.car / "data"
-    f = data / "tyres.ini"
-    if not f.is_file():
-        raise CompoundError(
-            f"{comp.label}: falta {comp.car}/data/tyres.ini en la instalación de AC"
-        )
-    secs = parse_ini(f.read_text("utf-8", "replace"))
-    idx = _find_index(secs, comp.name)
-    if idx is None:
-        raise CompoundError(
-            f"{comp.label}: no hay un compuesto «{comp.name}» en {comp.car}"
-        )
-    return secs, idx, data
+    """Plantilla del compuesto: el coche preferido y, si su ``data/`` no está desempaquetado, cualquier otro coche
+    de ``content/cars`` con ``data/tyres.ini`` legible y un compuesto del mismo nombre (oficiales primero).
+    """
+    cars = ac_root / "content" / "cars"
+    found = _load(cars / comp.car / "data" / "tyres.ini", comp)
+    if found:
+        return (*found, cars / comp.car / "data")
+    others = sorted(
+        (d for d in cars.iterdir() if d.is_dir()) if cars.is_dir() else (),
+        key=lambda d: (not d.name.startswith("ks_"), d.name),
+    )
+    local = unpacked_dir()
+    others += sorted(d for d in local.iterdir() if d.is_dir()) if local.is_dir() else []
+    for d in others:
+        found = _load(d / "data" / "tyres.ini", comp)
+        if found:
+            return (*found, d / "data")
+    raise CompoundError(
+        f"{comp.label}: ningún coche de content/cars tiene el data/ desempaquetado con un compuesto "
+        f"«{comp.name}» (lo habitual: {comp.car}). Usa el botón «Desempaquetar un coche de AC» de la aplicación"
+    )
+
+
+def unpackable(ac_root: Path | str | None) -> list[str]:
+    """Coches de ``content/cars`` con ``data.acd`` y sin ``data/`` (candidatos del botón), el de la plantilla primero."""
+    cars = Path(ac_root) / "content" / "cars" if ac_root else None
+    if cars is None or not cars.is_dir():
+        return []
+    return sorted(
+        (
+            d.name
+            for d in cars.iterdir()
+            if (d / "data.acd").is_file() and not (d / "data").is_dir()
+        ),
+        key=lambda n: (n != BY_ID["street"].car, not n.startswith("ks_"), n),
+    )
+
+
+_UNPACK_LOCK = threading.Lock()
+
+
+def unpack_for_compounds(ac_root: Path | str) -> dict[str, Any]:
+    """Botón «Desempaquetar un coche de AC»: descifra el ``data.acd`` de UN coche de la instalación del usuario y deja
+    su ``data/`` en ``output/ac_unpacked/<coche>/`` (copia local; no se toca la instalación). Prueba los candidatos
+    por orden hasta que uno tenga un compuesto Street."""
+    from src.ac.acd_unpack import AcdError, unpack_car
+
+    with _UNPACK_LOCK:
+        return _unpack_locked(ac_root, AcdError, unpack_car)
+
+
+def _unpack_locked(ac_root, AcdError, unpack_car) -> dict[str, Any]:
+    street = BY_ID["street"]
+    cars = Path(ac_root) / "content" / "cars"
+    errors: list[str] = []
+    for name in unpackable(ac_root)[:12]:
+        try:
+            data = unpack_car(cars / name, unpacked_dir())
+        except AcdError as exc:
+            errors.append(f"{name}: {exc}")
+            continue
+        if _load(data / "tyres.ini", street):
+            return {"car": name, "data": str(data.relative_to(unpacked_dir().parent))}
+    raise CompoundError(
+        "ningún coche de la instalación dio un data/ con un compuesto Street"
+        + (f" ({'; '.join(errors[:3])})" if errors else "")
+    )
 
 
 def available(ac_root: Path | str | None) -> list[dict[str, Any]]:
@@ -117,6 +189,8 @@ def available(ac_root: Path | str | None) -> list[dict[str, Any]]:
         out.append(
             {"id": c.id, "label": c.label, "car": c.car, "ok": ok, "reason": why}
         )
+    if root is not None and not out[0]["ok"] and unpackable(root):
+        out[0]["can_unpack"] = True  # el botón de la interfaz puede arreglarlo
     return out
 
 

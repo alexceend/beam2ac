@@ -17,7 +17,7 @@ NOTES: tuple[str, ...] = (
     "Algunas animaciones se pueden generar con scripts de Automation (se indicará cuáles); otras hay que hacerlas en Assetto Corsa.",
     "El depósito de combustible hay que colocarlo de forma manual donde se desee (editor de Vista 3D: la posición inicial es provisional).",
     "El collider hay que hacerlo de forma manual (el export escribe un collider.kn5 por defecto; sin editor todavía).",
-    "La caja de inercia (inertial box) hay que hacerla de forma manual (el export ya escribe [EXPLICIT_INERTIA] medido en los nodos; confirmar si aún hace falta).",
+    "La caja de inercia (inertial box) se escribe sola en [BASIC] INERTIA (ancho, alto, largo medidos en el modelo); la física usa [EXPLICIT_INERTIA]. Comprobar en el showroom que la caja envuelve el coche.",
 )
 
 

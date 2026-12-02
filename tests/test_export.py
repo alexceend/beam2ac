@@ -224,6 +224,8 @@ class TestIbizaExport(unittest.TestCase):
                     continue  # turbo con lag (src/ac/adjustable_turbo.py): sale de resolved_ini + transformación
                 if rel == "data/setup.ini" and meta["provenance"].get("setup_items"):
                     continue  # presión de neumáticos (siempre) y reparto de frenada: plantilla de opciones sobre resolved_ini
+                if meta["provenance"].get("tyre_compounds"):
+                    continue  # street obligatorio (2026-12-02): LUT y tyres.ini del compuesto de AC
                 if meta["provenance"].get("thermal_template") or meta["provenance"].get(
                     "gearbox_template"
                 ):

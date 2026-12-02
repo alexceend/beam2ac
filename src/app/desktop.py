@@ -271,6 +271,24 @@ def make_desktop_handler(ws: Workspace, lock: threading.Lock):
                 if p == "/api/convert":
                     _need_confirm(body, "convertir crea un proyecto y escribe archivos")
                     return self._json(200, ws.convert(body))
+                if p == "/api/unpack_ac":
+                    _need_confirm(
+                        body,
+                        "desempaquetar escribe una copia local del data/ de un coche de tu AC",
+                    )
+                    from src.ac import tyre_compounds as TC
+
+                    from .workspace import _require_ac_root
+
+                    try:
+                        return self._json(
+                            200,
+                            TC.unpack_for_compounds(
+                                _require_ac_root(body.get("ac_root") or None)
+                            ),
+                        )
+                    except TC.CompoundError as exc:
+                        raise WorkspaceError(str(exc)) from None
                 if p == "/api/delete_project":
                     return self._json(200, ws.delete(body.get("project", ""), body))
                 if p == "/api/driver_mass":
