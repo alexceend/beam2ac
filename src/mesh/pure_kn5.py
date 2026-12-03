@@ -18,7 +18,8 @@ DIFERENCIA CONOCIDA:
   (rotación pura, sin cambio de sentido de las caras). Matrices en vector fila.
 * Vértice KN5 = posición, normal, UV, tangente (44 bytes). Tangente (0, 0, 0): es lo que lleva
   la referencia cuando el material no tiene textura (las texturas se añaden después).
-* UV: se toma el PRIMER ``TEXCOORD`` y se escribe ``(u, −v)`` (medido). Si la fuente UV trae
+* ``cutouts`` (material → máscara): recorta los huecos de faros y parrillas (:mod:`src.mesh.cutout`).
+* UV: se escribe el PRIMER ``TEXCOORD``, como ``(u, −v)`` (medido). Si la fuente UV trae
   NaN/inf, toda la malla va a (0, 0).
 * Normales: las del DAE transformadas con la inversa traspuesta del plan; una normal no
   finita se sustituye por la normal de su cara. Sin ``NORMAL`` en el DAE: normal de cara.
@@ -59,6 +60,7 @@ from src.ac.kn5_tree import serialize_tree
 from src.jbeam.sources import ZipMember
 from src.safe_paths import ensure_safe_output_path
 
+from .cutout import Mask, cut_triangle
 from .plan import ScenePlan, trim_name
 
 Vec3 = tuple[float, float, float]
@@ -87,6 +89,8 @@ class Primitive:
         tuple[int, int, int]
     ]  # (posición, normal, uv) por esquina; -1 = no hay
     triangles: int = 0
+    # índice del SEGUNDO juego de UV por esquina (máscara de recorte); vacío si no hay
+    corners2: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -102,6 +106,7 @@ class MeshSource:
     bind: dict[str, str] = field(default_factory=dict)
     # símbolo -> orden de primera aparición en TODO el DAE (orden de ranuras de material)
     rank: dict[str, int] = field(default_factory=dict)
+    uvs2: list[tuple[float, float]] | None = None
 
 
 def _num(tok: str) -> float:
@@ -142,7 +147,7 @@ def _read_geometry(geom: ET.Element) -> MeshSource:
         return _floats(arr.text, stride)
 
     positions: list[Vec3] | None = None
-    normals = uvs = None
+    normals = uvs = uvs2 = None
     uv_ref: str | None = None
     prims: list[Primitive] = []
     for el in mesh:
@@ -151,10 +156,15 @@ def _read_geometry(geom: ET.Element) -> MeshSource:
         inputs = [c for c in el if _local(c.tag) == "input"]
         stride = max(int(c.attrib.get("offset", 0)) for c in inputs) + 1
         off = {"VERTEX": -1, "NORMAL": -1, "TEXCOORD": -1}
+        ot2 = -1
         for c in inputs:
             sem = c.attrib.get("semantic")
+            if sem == "TEXCOORD" and off[sem] >= 0 and ot2 < 0:
+                # Automation declara set="0" en los dos: el segundo se toma por orden
+                ot2 = int(c.attrib.get("offset", 0))
+                uvs2 = uvs2 or source(c.attrib["source"], 2)  # type: ignore[assignment]
             if sem not in off or off[sem] >= 0:
-                continue  # solo el primer TEXCOORD (multi-UV: ver docstring)
+                continue
             off[sem] = int(c.attrib.get("offset", 0))
             if sem == "VERTEX":
                 positions = positions or [
@@ -188,6 +198,7 @@ def _read_geometry(geom: ET.Element) -> MeshSource:
                     polys.append(idx[pos : pos + n * stride])
                     pos += n * stride
         corners: list[tuple[int, int, int]] = []
+        corners2: list[int] = []
         tris = 0
         ov, on, ot = off["VERTEX"], off["NORMAL"], off["TEXCOORD"]
         for poly in polys:
@@ -204,13 +215,15 @@ def _read_geometry(geom: ET.Element) -> MeshSource:
             ]
             for i in range(1, n - 1):  # abanico (v0, vi, vi+1); triángulo: tal cual
                 corners += [ring[0], ring[i], ring[i + 1]]  # type: ignore[list-item]
+                if ot2 >= 0:
+                    corners2 += [poly[k * stride + ot2] for k in (0, i, i + 1)]
                 tris += 1
-        prims.append(Primitive(el.attrib.get("material", ""), corners, tris))
+        prims.append(Primitive(el.attrib.get("material", ""), corners, tris, corners2))
     if positions is None:
         raise PureKn5Error(f"{geom.attrib.get('id')}: geometría sin primitivas")
     uv_finite = uvs is None or all(math.isfinite(c) for uv in uvs for c in uv)
     return MeshSource(
-        positions, normals, uvs, uv_finite, prims  # type: ignore[arg-type]
+        positions, normals, uvs, uv_finite, prims, uvs2=uvs2  # type: ignore[arg-type]
     )
 
 
@@ -312,6 +325,7 @@ def build_object_meshes(
     matrix: list[list[float]],
     material_names: dict[str, str],
     warnings: list[str],
+    cutouts: dict[str, Mask] | None = None,
 ) -> list[BuiltMesh]:
     """Mallas KN5 (una por material) de un objeto del plan, en ejes AC y mundo."""
     (a, b, c, d), (e, f, g, h), (i, j, k, m) = (r[:4] for r in matrix[:3])
@@ -346,6 +360,7 @@ def build_object_meshes(
         uvs = None
     # Una malla por material, en orden de primera aparición.
     groups: dict[str, list[tuple[int, int, int]]] = {}
+    second: dict[str, list[int]] = {}  # UV de máscara de cada esquina de ``groups``
     seen: set[frozenset[int]] = set()
     dropped = 0
     for prim in src.primitives:
@@ -353,6 +368,7 @@ def build_object_meshes(
         if mat is None:
             raise PureKn5Error(f"{name}: material '{prim.material}' sin nombre")
         keep = groups.setdefault(mat, [])
+        keep2 = second.setdefault(mat, [])
         for t in range(0, len(prim.corners), 3):
             tri = prim.corners[t : t + 3]
             ident = frozenset(c[0] for c in tri)
@@ -363,6 +379,7 @@ def build_object_meshes(
                 continue
             seen.add(ident)
             keep.extend(tri)
+            keep2.extend(prim.corners2[t : t + 3] or (-1, -1, -1))
     if dropped:
         warnings.append(f"{name}: {dropped} triángulos repetidos descartados")
     out: list[BuiltMesh] = []
@@ -411,12 +428,64 @@ def build_object_meshes(
                 ids[2],
                 ids[0],
             ]  # rotación (b, c, a) de los KN5 de referencia
+        mask = (cutouts or {}).get(mat)
+        if mask is not None:
+            verts, idx = _cut(
+                name, mat, verts, idx, second[mat], src.uvs2, mask, warnings
+            )
         out += _chunks(BuiltMesh(name, mat, verts, idx))
     if repaired:
         warnings.append(
             f"{name}: {repaired} normales no finitas sustituidas por la de cara"
         )
     return out
+
+
+def _cut(
+    name: str,
+    material: str,
+    verts: list[tuple[float, ...]],
+    idx: list[int],
+    uv2_ids: list[int],
+    uvs2: list[tuple[float, float]] | None,
+    mask: Mask,
+    warnings: list[str],
+) -> tuple[list[tuple[float, ...]], list[int]]:
+    """Quita de una malla las zonas negras de la máscara (:mod:`src.mesh.cutout`)."""
+    if uvs2 is None or min(uv2_ids, default=-1) < 0:
+        warnings.append(f"{name}/{material}: recorte sin segundo juego de UV; entera")
+        return verts, idx
+    out: list[tuple[float, ...]] = []
+    remap: dict[tuple[float, ...], int] = {}
+    new_idx: list[int] = []
+    changed = False
+    for t in range(0, len(idx), 3):
+        # idx lleva cada triángulo rotado (b, c, a): la esquina k es la (k+1) % 3
+        tri = tuple(
+            list(verts[idx[t + k]][:8]) + list(uvs2[uv2_ids[t + (k + 1) % 3]])
+            for k in range(3)
+        )
+        if not all(math.isfinite(c) for v in tri for c in v[8:]):
+            parts = [tri]
+        else:
+            parts = cut_triangle(tri, mask)  # type: ignore[arg-type]
+        changed = changed or len(parts) != 1 or parts[0] is not tri
+        for part in parts:
+            for v in part:
+                n = _unit((v[3], v[4], v[5])) or (0.0, 1.0, 0.0)
+                full = (*v[:3], *n, *v[6:8], 0.0, 0.0, 0.0)
+                if full not in remap:
+                    remap[full] = len(out)
+                    out.append(full)
+                new_idx.append(remap[full])
+    if not changed:
+        return verts, idx
+    if not new_idx:  # lights/volante cuentan con la malla: no se hace desaparecer
+        warnings.append(
+            f"{name}/{material}: el recorte la borraba entera; sin recortar"
+        )
+        return verts, idx
+    return out, new_idx
 
 
 def _chunks(m: BuiltMesh) -> list[BuiltMesh]:
@@ -507,6 +576,7 @@ def build_kn5_pure(
     plan: ScenePlan | dict[str, Any],
     out_path: str | Path,
     dae_dirs: list[Path] | None = None,
+    cutouts: dict[str, Mask] | None = None,
 ) -> dict[str, Any]:
     """Escribe el KN5 del plan y devuelve estadísticas y avisos.
 
@@ -554,7 +624,7 @@ def build_kn5_pure(
     for o in p["objects"]:
         meshes = build_object_meshes(
             o["name"], sources[o["dae"]][o["mesh"]], o["matrix"],
-            mat_maps[o["dae"]], warnings,
+            mat_maps[o["dae"]], warnings, cutouts,
         )  # fmt: skip
         parent = o.get("parent")
         if parent and parent not in empties:

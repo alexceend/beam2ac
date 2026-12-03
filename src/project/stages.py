@@ -851,6 +851,7 @@ MODEL_STAGE = Stage(
         "src/project/model.py",
         "src/mesh/build.py",
         "src/mesh/pure_kn5.py",
+        "src/mesh/cutout.py",
         "src/mesh/plan.py",
         "src/mesh/dae.py",
         "src/mesh/flexbody.py",

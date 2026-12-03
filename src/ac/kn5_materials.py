@@ -29,7 +29,7 @@ Correspondencia BeamNG → AC (solo color difuso; sin PBR, mapas normales ni opa
     4. ``opacityMap`` (decales: logos, letras, insignias; el mapa es una máscara de un canal) →
        textura RGBA (color del paso 1-3 con la máscara como alfa; luminancia, NO el canal alfa del DDS) y
        ``alphaBlendMode`` 1. Solo si el material NO lleva ``opacityMapUseUV`` (segundo juego de UV: el
-       sello de la pintura, que no se interpreta). Una máscara que no se puede leer deja el material
+       recorte de huecos, que se aplica a la geometría: :func:`cutout_masks`). Una máscara que no se puede leer deja el material
        como antes y lo anota en ``note``.
     Componente de 0..1 → byte ``round(c·255)``, sin conversión de gamma (no verificada).
 """
@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Iterable
 
 from src.jbeam import lax_json
+from src.mesh.cutout import Mask, load_mask, uses_stamp
 from src.safe_paths import ensure_safe_output_path
 
 KN5_MAGIC = b"sc6969"
@@ -473,6 +474,37 @@ def upper_layer_paint(
     return out
 
 
+def cutout_masks(
+    kn5_material_names: list[str],
+    materials_json: Path,
+    vehicle_dir: Path,
+    dae_materials: Iterable[str] | None = None,
+) -> tuple[dict[str, Mask], list[str]]:
+    """``({material del KN5: máscara de recorte}, avisos)`` según la capa 0 (:mod:`src.mesh.cutout`)."""
+    bm = load_materials(materials_json)
+    out: dict[str, Mask] = {}
+    cache: dict[str, Mask | None] = {}
+    issues: list[str] = []
+    for name in kn5_material_names:
+        key = material_key(name, bm, dae_materials)
+        stage = ((bm.get(key) or {}).get("Stages") or [{}])[0] if key else {}
+        if not uses_stamp(stage):
+            continue
+        fname = str(stage["opacityMap"]).replace(chr(92), "/").split("/")[-1]
+        if fname not in cache:
+            try:
+                cache[fname] = load_mask(Path(vehicle_dir) / fname)
+            except (OSError, ValueError, SyntaxError) as exc:
+                cache[fname] = None
+                issues.append(
+                    f"recorte {fname} ilegible ({type(exc).__name__}): sin huecos"
+                )
+        mask = cache[fname]
+        if mask is not None:
+            out[name] = mask
+    return out, issues
+
+
 def diffuse_sources(
     kn5_material_names: list[str],
     materials_json: Path,
@@ -531,6 +563,16 @@ def diffuse_sources(
                 if "fixtureglass" not in m.lower() and f == lens_functions[base]
             }
             translucent = bool(carrier)
+        # 200409 (nombres ``tempNN``): el cristal ahumado de una lámpara, con alfa propia; opaco tapa su interior
+        # lámpara = tiene variante encendida ``_on`` (las ventanas no); no depende de que salgan las luces
+        if (
+            f"{base}_on" in bm
+            and "fixture" not in base.lower()
+            and bm[base].get("translucent")
+            and uses_stamp(st)
+            and list(st.get("diffuseColor", [1, 1, 1, 1]))[3:4] < [0.9]
+        ):
+            translucent = True
         blend = 1 if translucent else 0
         # alphaTest NO se traslada: el exportador de Automation lo pone en true en casi todos los materiales
         # (alphaRef 84/255) aunque sean opacos, y con la alfa del DDS (a veces brillo) abriría agujeros
@@ -543,7 +585,7 @@ def diffuse_sources(
         alpha8 = to_byte(a_src) if translucent else 255
         if str(st.get("diffuseMap", "")) in NEUTRAL_COMMON_TEXTURES:
             st = {k: v for k, v in st.items() if k != "diffuseMap"}
-        if decals and st.get("opacityMap") and not st.get("opacityMapUseUV"):
+        if decals and st.get("opacityMap") and not uses_stamp(st):
             if st.get("instanceDiffuse") and paint_rgb is not None:
                 drgb = tuple(to_byte(p * c) for p, c in zip(paint_rgb, colour))
             else:
@@ -732,6 +774,21 @@ def apply_diffuse(parts: Kn5Parts, sources: list[DiffuseSource]) -> Kn5Parts:
             )
         )
     return Kn5Parts(parts.version, parts.extra, textures, materials, parts.nodes)
+
+
+def mark_transparent_meshes(kn5: bytes) -> bytes:
+    """Marca como transparentes las mallas de materiales con ``alphaBlendMode``: AC las dibuja después de las opacas
+    (así lo llevan los KN5 de Kunos); sin la marca tapan o desaparecen según el orden de dibujo.
+    """
+    from src.ac.kn5_tree import dump, load, read_mesh, walk
+
+    parts, root = load(kn5)
+    changed = False
+    for node, _ in walk(root):
+        if node.type == 2 and parts.materials[read_mesh(node).material].blend:
+            node.payload = node.payload[:2] + b"" + node.payload[3:]
+            changed = True
+    return dump(parts, root) if changed else kn5
 
 
 def write_with_diffuse(src: Path, dst: Path, sources: list[DiffuseSource]) -> Path:

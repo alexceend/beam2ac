@@ -216,7 +216,7 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
             )
         if m is None:
             issues.append(
-                f"'{prop.mesh}': volante como prop con giro/traslación base o nodos no válidos "
+                f"'{prop.mesh}': volante o aguja como prop con giro/traslación base o nodos no válidos "
                 "(colocación no verificada): no se exporta"
             )
             continue

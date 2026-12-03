@@ -123,6 +123,10 @@ class SteeringProp:
     supported: bool  # sin giro ni traslación base (lo único verificado)
 
 
+# volante y agujas del cuadro (estas quedan en reposo: su giro no se anima)
+PROP_FUNCS = ("steering", "wheelspeed", "rpm", "fuel", "temp")
+
+
 def collect_steering_props(resolved: ResolvedConfig) -> list[SteeringProp]:
     variables = resolved.variable_values()
 
@@ -145,7 +149,7 @@ def collect_steering_props(resolved: ResolvedConfig) -> list[SteeringProp]:
         except TableFormatError:
             continue  # «props» ilegible: no aporta volante, pero no impide el modelo
         for row in rows:
-            if row.get("func") != "steering":
+            if row.get("func") not in PROP_FUNCS:
                 continue
             ids = [row.get(k) for k in ("mesh", "idRef:", "idX:", "idY:")]
             if not all(isinstance(i, str) for i in ids):

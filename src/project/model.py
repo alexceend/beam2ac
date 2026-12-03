@@ -27,7 +27,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import shutil
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -245,8 +244,10 @@ def build_model(
         write_profile_collider,
     )
     from src.ac.kn5_materials import (
+        cutout_masks,
         diffuse_sources,
         load_materials,
+        mark_transparent_meshes,
         paint_dependent_materials,
         split_kn5,
         upper_layer_paint,
@@ -258,6 +259,7 @@ def build_model(
     from src.coords import beamng_to_ac
     from src.jbeam import vehicle_dirs_in_zip
     from src.mesh.build import build_kn5, plan_for_vehicle, plan_for_zip
+    from src.mesh.pure_kn5 import build_kn5_pure
     from src.mesh.plan import (
         add_cockpit_lr_nulls,
         add_steer_hr_diagnostic_nulls,
@@ -327,6 +329,26 @@ def build_model(
             mj = None
             report["textures"] = None
             warn(f"sin texturas (el coche se verá negro): {type(exc).__name__}: {exc}")
+        # 2a. huecos de faros y parrillas (máscaras sobre el segundo juego de UV). Se reconstruye
+        # DESPUÉS de verificar: el recorte solo quita superficie y encoge las cajas del plan
+        report["cutouts"] = 0
+        if mj is not None:
+            try:
+                masks, issues = cutout_masks(
+                    [m.name for m in split_kn5(current.read_bytes()).materials],
+                    mj,
+                    vehicle_dir,
+                    dae_materials,
+                )
+                for issue in issues:
+                    warn(issue)
+                if masks:
+                    dst = ensure_safe_output_path(out / "_stages" / f"cut_{MODEL_KN5}")
+                    build_kn5_pure(tplan, dst, cutouts=masks)
+                    current = dst
+                    report["cutouts"] = len(masks)
+            except Exception as exc:  # el modelo sigue siendo válido sin huecos
+                warn(f"sin huecos de faros/parrilla: {type(exc).__name__}: {exc}")
         if mj is not None:
             try:
                 parts = split_kn5(current.read_bytes())
@@ -524,7 +546,7 @@ def build_model(
                     "asígnalas a mano en «Luces» del exportador"
                 )
         final = ensure_safe_output_path(out / MODEL_KN5)
-        shutil.copyfile(current, final)
+        final.write_bytes(mark_transparent_meshes(current.read_bytes()))
         report["kn5_sha256"] = _sha(final)
         report["materials"] = sorted(
             {m.name for m in split_kn5(final.read_bytes()).materials}
