@@ -10,24 +10,34 @@ Fila de la imagen = ``(1 − t)·alto``: la misma convención que las UV del KN5
 
 from __future__ import annotations
 
+import math
+import re
 from pathlib import Path
 
 Vertex = list[float]
 Triangle = tuple[Vertex, Vertex, Vertex]
 
 LEAF_TEXELS = 12.0  # arista máxima de un triángulo que cruza el borde del hueco
+# la máscara proyecta el coche entero (metros) sobre el atlas: más de 1 atlas por metro de chapa es basura
+MAX_UV_PER_METRE = 1.0
 _BISECT = 7  # 12 texels / 2^7 < 0,1 texel
 _THRESHOLD = 128
+_STAMP = re.compile(r"_stamp\d*\.dds$", re.I)
 
 
 def uses_stamp(stage: dict) -> bool:
-    """¿La capa recorta con una máscara sobre el segundo juego de UV?"""
+    """¿La capa recorta con una máscara sobre el segundo juego de UV? (huecos ``stampN`` y letras de logotipos)"""
     flag = stage.get("opacityMapUseUV", stage.get("opacityMapUV"))
     return bool(stage.get("opacityMap")) and str(flag) == "1"
 
 
 class Mask:
-    def __init__(self, image):
+    def __init__(self, image, stamp: bool = True):
+        # shortcut: los atlas de logotipos multiplican triángulos por el contorno de cada letra (legion: ~500 000);
+        # si pesa demasiado en AC, recortarlos con textura alfa en vez de geometría
+        self.stamp = (
+            stamp  # proyección del coche entero: sus UV tienen una densidad conocida
+        )
         # binaria: 0 = hueco, 255 = chapa
         self.image = image.convert("L").point(lambda p: 255 if p >= _THRESHOLD else 0)
         self.width, self.height = self.image.size
@@ -57,8 +67,20 @@ def load_mask(path: Path) -> Mask | None:
     from PIL import Image
 
     with Image.open(path) as im:
-        mask = Mask(im)
+        mask = Mask(im, bool(_STAMP.search(path.name)))
     return mask if mask.image.getextrema()[0] == 0 else None
+
+
+def plausible_uv(tri: Triangle) -> bool:
+    """¿Son las UV de máscara de este triángulo creíbles? El exportador deja basura en algunos (prothean): fuera del
+    atlas, no finitas o el atlas entero sobre unos centímetros. Esos se dejan enteros.
+    """
+    if not all(-0.01 <= c <= 1.01 for v in tri for c in v[8:]):
+        return False
+    return all(
+        math.dist(a[8:], b[8:]) <= MAX_UV_PER_METRE * math.dist(a[:3], b[:3]) + 0.01
+        for a, b in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0]))
+    )
 
 
 def _lerp(a: Vertex, b: Vertex, k: float) -> Vertex:
@@ -104,5 +126,7 @@ def cut_triangle(tri: Triangle, mask: Mask) -> list[Triangle]:
                 poly.append(p)
             if ps != qs:
                 poly.append(_border(mask, p, q) if ps else _border(mask, q, p))
+        # si el borde cae en la propia esquina de chapa, el polígono la repite: sin triángulos degenerados
+        poly = [v for i, v in enumerate(poly) if v[:3] != poly[i - 1][:3]]
         out += [(poly[0], poly[k], poly[k + 1]) for k in range(1, len(poly) - 1)]
     return out

@@ -570,7 +570,7 @@ def diffuse_sources(
             and "fixture" not in base.lower()
             and bm[base].get("translucent")
             and uses_stamp(st)
-            and list(st.get("diffuseColor", [1, 1, 1, 1]))[3:4] < [0.9]
+            and any(a < 0.9 for a in list(st.get("diffuseColor", []))[3:4])
         ):
             translucent = True
         blend = 1 if translucent else 0

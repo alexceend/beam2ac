@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.mesh.cutout import Mask, cut_triangle, uses_stamp
+from src.mesh.cutout import Mask, cut_triangle, plausible_uv, uses_stamp
 
 Image = pytest.importorskip("PIL.Image")
 
@@ -43,3 +43,16 @@ def test_both_exporter_spellings():
     assert uses_stamp({"opacityMap": "a_stamp0.dds", "opacityMapUseUV": 1})
     assert uses_stamp({"opacityMap": "a_stamp0.dds", "opacityMapUV": "1"})
     assert not uses_stamp({"opacityMap": "badge.dds"})
+    assert uses_stamp({"opacityMap": "a_logo_atlas.dds", "opacityMapUV": "1"})
+
+
+def test_garbage_stamp_uv_is_not_plausible():
+    tri = (_v(0.0, 1.0), _v(1.0, 1.0), _v(0.0, 0.0))
+    assert plausible_uv(tri)
+    small = tuple([v[0] / 10, v[1] / 10, *v[2:]] for v in tri)  # el atlas en 10 cm
+    assert not plausible_uv(small)
+
+
+def test_no_degenerate_triangles():
+    out = cut_triangle((_v(0.45, 0.45), _v(0.9, 0.45), _v(0.45, 0.9)), _mask())
+    assert out and all(len({tuple(v[:3]) for v in t}) == 3 for t in out)

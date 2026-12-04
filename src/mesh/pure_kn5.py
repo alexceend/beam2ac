@@ -60,7 +60,7 @@ from src.ac.kn5_tree import serialize_tree
 from src.jbeam.sources import ZipMember
 from src.safe_paths import ensure_safe_output_path
 
-from .cutout import Mask, cut_triangle
+from .cutout import Mask, cut_triangle, plausible_uv
 from .plan import ScenePlan, trim_name
 
 Vec3 = tuple[float, float, float]
@@ -465,7 +465,7 @@ def _cut(
             list(verts[idx[t + k]][:8]) + list(uvs2[uv2_ids[t + (k + 1) % 3]])
             for k in range(3)
         )
-        if not all(math.isfinite(c) for v in tri for c in v[8:]):
+        if mask.stamp and not plausible_uv(tri):
             parts = [tri]
         else:
             parts = cut_triangle(tri, mask)  # type: ignore[arg-type]
