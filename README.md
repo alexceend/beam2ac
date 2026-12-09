@@ -28,7 +28,11 @@
   <a href="https://github.com/alexceend/beam2ac/issues">Issues</a>
 </p>
 
-https://github.com/user-attachments/assets/a2638bc8-a3d0-4427-89e0-b5923731ecea
+
+
+https://github.com/user-attachments/assets/5d7b3d7c-d98c-449c-bdc3-00195b1335c7
+
+<a href="https://youtu.be/FUA1Nw6GdQ4">Ver en youtube</a>
 
 > [!IMPORTANT]
 > **No se incluye ningún archivo de los juegos.** Necesitas tus propias copias de Automation, BeamNG.drive y Assetto Corsa;
