@@ -4,6 +4,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 from src.catalog.ac_refs import (
@@ -130,7 +131,9 @@ class TestRealInstall(unittest.TestCase):
             index, "ac:drivetrain.ini/GEARBOX/VALID_SHIFT_RPM_WINDOW"
         )
         kunos = sorted(g["value"] for g in groups if "kunos_probable" in g["origins"])
-        self.assertEqual(kunos, ["1000", "1000", "800", "800"])
+        # depende de lo instalado (mods o coches nuevos añaden valores): solo se exige que los
+        # valores Kunos conocidos sigan presentes, no la lista exacta
+        self.assertFalse(Counter(["1000", "1000", "800", "800"]) - Counter(kunos))
         for g in groups:
             self.assertFalse(any(c.startswith("beam2ac_") for c in g["cars"]))
 
