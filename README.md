@@ -25,6 +25,7 @@
   <a href="CREDITS.md">Credits</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="LICENSE">License</a> ·
+  <a href="README-EN.md">English</a> ·
   <a href="https://github.com/alexceend/beam2ac/issues">Issues</a>
 </p>
 

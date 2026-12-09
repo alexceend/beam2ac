@@ -9,6 +9,8 @@
 !/CREDITS.md
 !/README.md
 !/SECURITY.md
+!/SECURITY-EN.md
+!/README-EN.md
 !/pyproject.toml
 !/pytest.ini
 !/conftest.py
