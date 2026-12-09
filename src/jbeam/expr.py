@@ -100,13 +100,25 @@ def _tokenize(text: str) -> list[tuple[str, Any]]:
             except ValueError:
                 raise ExpressionError(f"número inválido {raw!r}") from None
         elif ch == "$":
+            # BeamNG cambia cada "$" por "var_" y carga el texto como Lua: "$a$b" es UN
+            # identificador "avar_b" (variable inexistente, nil), no dos variables
+            # (expressionParser.lua: gsub('%$', 'var_')). El exportador 230110 escribe
+            # así un offset ("$=$EngineOffsetY$ExhaustOffsetY") y el coche carga.
             start = i + 1
             i = start
-            while i < n and (text[i].isalnum() or text[i] == "_"):
-                i += 1
-            if i == start:
+            name = ""
+            while True:
+                while i < n and (text[i].isalnum() or text[i] == "_"):
+                    i += 1
+                name += text[start:i]
+                if i < n and text[i] == "$" and i > start:
+                    name += "var_"
+                    start = i = i + 1
+                    continue
+                break
+            if not name:
                 raise ExpressionError(f"'$' sin nombre de variable en {text!r}")
-            tokens.append(("var", "$" + text[start:i]))
+            tokens.append(("var", "$" + name))
         elif ch.isalpha() or ch == "_":
             start = i
             while i < n and (text[i].isalnum() or text[i] == "_"):

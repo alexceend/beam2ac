@@ -74,5 +74,17 @@ class TestExpressionErrors(unittest.TestCase):
                     evaluate(text, VARS)
 
 
+class TestAdjacentVariables(unittest.TestCase):
+    """BeamNG: "$a$b" es UN identificador inexistente (nil), no dos variables."""
+
+    def test_dollar_directly_after_name_joins_the_identifier(self) -> None:
+        v = {"$EngineOffsetY": 0.1, "$ExhaustOffsetY": 0.2, "$a": 1, "$b": 2}
+        self.assertIsNone(evaluate("$=$EngineOffsetY$ExhaustOffsetY", v))
+        self.assertEqual(evaluate("$=$a$b or 5", v), 5)
+        self.assertEqual(evaluate("$=$a+$b", v), 3)
+        with self.assertRaises(ExpressionError):
+            evaluate("$=$", v)
+
+
 if __name__ == "__main__":
     unittest.main()
