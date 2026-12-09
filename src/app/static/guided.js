@@ -60,15 +60,18 @@ function openGuided() {
   const back = el("button", { type: "button", class: "secondary", onclick: () => move(-1) }, "Atrás");
   const next = el("button", { type: "button", class: "primary g-next", onclick: () => move(1) }, "Siguiente");
   const form = el("form", { class: "g-form", novalidate: true, onsubmit: (e) => e.preventDefault() }, body);
+  // solo antes de empezar: más adelante «Salir» guarda y confirma, esto no
+  const adv = el("button", { type: "button", class: "secondary", onclick: () => { if (G.busy) return; setSimple(false); close(); } }, "Abrir en vista avanzada");
   const dlg = el("dialog", { class: "g-dialog", "aria-label": "Conversión guiada" },
     el("header", { class: "g-top" }, el("strong", {}, "Conversión guiada"), el("span", { class: "muted" }, pid),
+      adv,
       el("button", { type: "button", class: "secondary", onclick: () => askClose() }, "Salir")),
     el("nav", { class: "g-nav", "aria-label": "Pasos" }, rail),
     el("main", { class: "g-main" }, title, lead, form),
     el("footer", { class: "g-foot" }, back, msg, next));
 
   const say = (text, cls = "warn") => { msg.textContent = text || ""; msg.className = `g-msg ${cls}`; };
-  const setBusy = (on) => { G.busy = on; back.disabled = next.disabled = on; };
+  const setBusy = (on) => { G.busy = on; back.disabled = next.disabled = adv.disabled = on; };
 
   async function close() {
     if (!G.alive) return;
@@ -448,7 +451,7 @@ function openGuided() {
     for (const s of steps) s.panel.hidden = s !== step;
     title.textContent = step.title; lead.textContent = step.lead; say("");
     dlg.classList.toggle("wide", !!step.wide);
-    back.hidden = step === steps[0]; next.hidden = false; next.textContent = "Siguiente";
+    back.hidden = step === steps[0]; adv.hidden = step !== steps[0]; next.hidden = false; next.textContent = "Siguiente";
     renderRail(); title.focus();
     Promise.resolve(step.enter(step.panel)).catch((e) => say(e.message));
   }

@@ -60,7 +60,7 @@ async function loadWorkspace() {
   for (const p of WS.projects) {
     const last = p.last_export;
     list.append(el("div", { class: "pwrap" },
-      el("button", { class: "pcard", type: "button", "aria-current": String(p.id === CURRENT), onclick: () => openProject(p.id) },
+      el("button", { class: "pcard", type: "button", "aria-current": String(p.id === CURRENT), onclick: () => openProject(p.id, true) },
         el("div", { class: "name" }, p.id),
         p.error ? el("div", { class: "line warn" }, p.error) : el("div", { class: "line" }, sourceText(p.source)),
         el("div", { class: "line" }, last ? verdict(last.verdict) : "sin convertir"),
@@ -712,7 +712,7 @@ async function createProject(r) {
   }
   box.replaceChildren();
   toast(`Proyecto ${p.id} creado`, "ok");
-  await loadWorkspace(); await openProject(p.id);
+  await loadWorkspace(); await openProject(p.id, true);
 }
 // nombre libre: el del vehículo y, si ya existe, con sufijo (nunca se sobrescribe un proyecto)
 async function postProject(r) {
@@ -841,7 +841,8 @@ function setSimple(on) {
   if (on && !$("tab-atributos").hidden) selectTab("conversion");
 }
 $("view-toggle").addEventListener("click", () => setSimple(!document.body.classList.contains("simple")));
-async function openProject(id) {
+// auto=true: apertura iniciada por el usuario → arranca el recorrido guiado (vista por defecto)
+async function openProject(id, auto = false) {
   CURRENT = id;
   setSimple(true);  // al abrir un proyecto siempre empieza la vista simple
   $("welcome").hidden = true; $("project").hidden = false;
@@ -865,6 +866,7 @@ async function openProject(id) {
   if (!$("tab-conversion").hidden && (!SOLO || SOLO === "diagnostico")) { $("tab-diagnostico").dataset.loaded = id; renderDiagnostico(); }
   // si la pestaña Vista 3D ya estaba abierta, renderVista la vació y nadie la recarga
   if (!$("tab-vista").hidden) selectTab("vista");
+  if (auto && id === CURRENT) openGuided();
 }
 const TAB_ALIAS = { resumen: "conversion", diagnostico: "conversion", asistente: "conversion", resultados: "conversion" };
 // el modelo 3D de la etapa «model» basta para ajustar cámaras y piloto: no hace falta haber exportado
@@ -1366,6 +1368,11 @@ function setSidebar(open) {
 $("btn-toggle").addEventListener("click", () => setSidebar(document.body.classList.contains("side-closed")));
 try { if (localStorage.getItem("beam2ac.side") === "0") setSidebar(false); } catch (e) { /* por defecto: abierta */ }
 $("btn-env").addEventListener("click", loadEnvironment);
+$("btn-rules").addEventListener("click", async () => {
+  if (!confirm("El panel de reglas sirve para mantener las conversiones entre versiones del exportador de Automation.\n\nNo cambies nada si no sabes lo que haces: las reglas afectan a TODOS los coches.\n\n¿Abrirlo?")) return;
+  try { const r = await api("/api/rules_panel", { confirm: true }); toast(r.opened ? "Panel de reglas abierto en otra ventana" : "El panel de reglas ya está abierto", "ok"); }
+  catch (e) { toast(e.message, "err"); }
+});
 $("btn-settings").addEventListener("click", () => $("dlg-settings").showModal());
 $("btn-env-open").addEventListener("click", () => { $("dlg-env").showModal(); loadEnvironment(); });
 for (const d of document.querySelectorAll("dialog.massdlg[id^=dlg-]")) {
@@ -1389,5 +1396,5 @@ if (SOLO) {
   loadWorkspace().then(() => openProject(pid)).catch((e) => { $("projects").textContent = "Error: " + e.message; });
 } else {
   const pid = new URLSearchParams(location.search).get("project");  // ?project=ID abre ese proyecto directamente
-  loadWorkspace().then(() => { if (pid) openProject(pid); }).catch((e) => { $("projects").textContent = "Error: " + e.message; });
+  loadWorkspace().then(() => { if (pid) openProject(pid, true); }).catch((e) => { $("projects").textContent = "Error: " + e.message; });
 }

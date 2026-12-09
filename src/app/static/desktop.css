@@ -231,7 +231,7 @@ body.busy #btn-guided { animation: none; }
 .g-dialog { box-sizing: border-box; width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--text); font-size: 16px; }
 .g-dialog[open] { display: grid; grid-template: "top top" auto "nav main" minmax(0, 1fr) "nav foot" auto / 250px minmax(0, 1fr); }
 .g-top { grid-area: top; display: flex; align-items: center; gap: 12px; position: static; }
-.g-top button { margin-left: auto; }
+.g-top span { margin-right: auto; }
 .g-nav { grid-area: nav; display: block; margin: 0; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 16px 12px; }
 .g-rail { list-style: none; margin: 0; padding: 0; }
 .g-rail li { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 6px; color: var(--muted); }

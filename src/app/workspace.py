@@ -903,6 +903,8 @@ class Workspace:
                 job.log.append(traceback.format_exc(limit=3))
                 job.status = "fallida"
             finally:
+                if job.status == "en_curso":  # BaseException: no bloquear el proyecto
+                    job.status = "fallida"
                 job.finished = _now()
                 self._reviews.pop(pid, None)  # la próxima revisión relee decisiones
 

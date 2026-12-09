@@ -27,8 +27,12 @@ BeamNG también DENTRO de una sesión) y ``/api/bench_start`` (G2.46; GET ``/api
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import threading
+import zipfile
 from http import HTTPStatus
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -44,6 +48,29 @@ def _need_confirm(body: dict[str, Any], why: str) -> None:
     """Las acciones con efectos exigen ``confirm: true`` (la interfaz lo pide con un diálogo)."""
     if body.get("confirm") is not True:
         raise WorkspaceError(f"{why}: confírmalo (confirm: true)")
+
+
+_RULES_PANEL: Any = None
+
+
+def _open_rules_panel() -> bool:
+    """Abre la ventana del panel de reglas en otro proceso, sin consola (pythonw / CREATE_NO_WINDOW)."""
+    global _RULES_PANEL
+    if _RULES_PANEL is not None and _RULES_PANEL.poll() is None:
+        return False  # ya abierto
+    exe = Path(sys.executable)
+    w = exe.with_name("pythonw.exe")
+    root = Path(__file__).resolve().parents[2]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    _RULES_PANEL = subprocess.Popen(
+        [str(w if w.exists() else exe), "-m", "tools.rules_panel"],
+        cwd=root,
+        creationflags=flags,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return True
 
 
 class _LocalServer(ThreadingHTTPServer):
@@ -305,6 +332,12 @@ def make_desktop_handler(ws: Workspace, lock: threading.Lock):
                     )
                 if p == "/api/versions/revoke":
                     return self._json(200, ws.versions_revoke(body))
+                if p == "/api/rules_panel":
+                    _need_confirm(
+                        body,
+                        "el panel de reglas puede cambiar el catálogo de conversión",
+                    )
+                    return self._json(200, {"opened": _open_rules_panel()})
                 if p == "/api/startup_popup":
                     from . import settings
 
@@ -365,6 +398,7 @@ def make_desktop_handler(ws: Workspace, lock: threading.Lock):
                 ServiceError,
                 json.JSONDecodeError,
                 UnicodeDecodeError,
+                zipfile.BadZipFile,
             ) as exc:
                 return self._json(400, {"error": str(exc)})
             except Exception as exc:
