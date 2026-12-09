@@ -1,8 +1,9 @@
 # Créditos y licencias
 
 ## Licencia del proyecto
-[Creative Commons Attribution-NonCommercial 4.0 (CC BY-NC 4.0)](LICENSE): puedes copiar, modificar y compartir el
-proyecto citando al autor, pero no usarlo con fines comerciales.
+Código: [GNU GPL v3](LICENSE).
+
+**`catalog/`**: [CC BY-NC-SA 4.0](catalog/LICENSE). Contiene valores derivados de una exportación de Automation a BeamNG (Seat Ibiza de muestra) con licencia CC BY-NC-SA 4.0, cuyo `license.txt` atribuye la obra a Camshaft Software LTD / Automation. Obra modificada: valores extraídos, reformateados y combinados con reglas propias. Uso no comercial; las derivadas deben compartirse bajo la misma licencia.
 
 ## Componentes de terceros incluidos
 | Componente | Dónde | Licencia |
