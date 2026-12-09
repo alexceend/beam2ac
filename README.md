@@ -151,7 +151,7 @@ Necesitas tus propias copias de Automation, BeamNG.drive y Assetto Corsa. Un coc
 Este repositorio no incluye modelos, sonidos ni datos de esos juegos.
 
 ## Créditos y licencia
-El código está bajo [GPL-3.0](LICENSE) (software libre con copyleft: puedes usarlo, modificarlo y redistribuirlo, y las versiones modificadas que distribuyas deben seguir bajo GPLv3 con su código fuente). El [catálogo de reglas](catalog/LICENSE) (`catalog/`) está bajo CC BY-NC-SA 4.0 por derivar de una muestra con esa licencia: es de uso no comercial.
+El código y el catálogo de reglas (`catalog/`) están bajo [GPL-3.0](LICENSE) (software libre con copyleft: puedes usarlos, modificarlos y redistribuirlos, y las versiones modificadas que distribuyas deben seguir bajo GPLv3 con su código fuente).
 
 **Alcance de la versión 1.0:** no cubre los motores eléctricos ni la validación G3b de neumáticos frente a BeamNG, y «Crear versión nueva» del panel de reglas (`tools/rules_panel`) es experimental. Un coche convertido no está probado en el juego salvo que su informe lo diga. Los componentes de terceros (three.js, la paleta Catppuccin) y sus licencias están en **[CREDITS.md](CREDITS.md)**. Automation, BeamNG.drive y Assetto Corsa son marcas y
 obras de sus titulares; este proyecto no está afiliado a ellos.
