@@ -292,8 +292,10 @@ class TestRealVehicles(unittest.TestCase):
 
         cat = Catalog.load(REPO_CATALOG)
         mine = [
-            r for r in cat.rules.values() if r.id.endswith("_driver") and r.version == 1
-        ]
+            r
+            for r in cat.rules.values()
+            if r.id.endswith("_driver") and r.version == 1 and "_230110" not in r.id
+        ]  # los clones provisionales de 230110 (2026-12-10) no son reglas nuevas de G2.45
         self.assertEqual(len(mine), 16)
         for r in mine:
             self.assertEqual(r.scope.level, "family")
