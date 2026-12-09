@@ -2,7 +2,7 @@
 
 AC no tiene CVT: el ``drivetrain.ini`` lleva una marcha de relación 1,0 y ``FINAL`` = grupo
 final (reglas ``dt.*_cvt@1``) y este script fija cada paso ``FINAL·relación CVT`` con
-``ac.setGearsFinalRatio`` (mismas llamadas que ``script-cvt.lua`` de la raíz del repositorio).
+``ac.setGearsFinalRatio`` (llamada de la API de CSP; el script se genera aquí, no se copia de ningún archivo).
 
 Ley de BeamNG que reproduce (``shiftLogic/cvtGearbox.lua`` del juego, sha256 en
 ``automatic_transmission.GAME_LUA``; ``docs/research/cvt_generalizacion_2026-11-19.md`` §2.1):
