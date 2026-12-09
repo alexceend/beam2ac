@@ -107,6 +107,15 @@ class TestAxleValidator(unittest.TestCase):
             self.assertFalse(self._check(bad)[1], bad)
         self.assertIsNone(self._check("[REAR]\nTYPE=DWB\n"))
 
+    def test_front_axle_type_is_rejected(self) -> None:
+        # AC no crea TYPE=AXLE delante (Auto-AC-Exporter docs/STATE.md 0.2.1)
+        r = self._check("[FRONT]\nTYPE=AXLE\n[REAR]\nTYPE=DWB\n")
+        self.assertFalse(r[1])
+        self.assertIn("[FRONT]", r[2])
+        r = self._check("[FRONT]\nTYPE=AXLE\n" + self.GOOD)
+        self.assertFalse(r[1])
+        self.assertIsNone(self._check("[FRONT]\nTYPE=DWB\n[REAR]\nTYPE=DWB\n"))
+
 
 class TestThinning(unittest.TestCase):
     def test_dependent_kept_and_sixth_independent_dropped(self) -> None:

@@ -611,10 +611,21 @@ def axle_problem(data_dir: str | Path) -> tuple[str, bool, str] | None:
     if not path.is_file():
         return None
     ini = read_ini_ac(path)
-    if ini.sections.get("REAR", {}).get("TYPE", "").split(";")[0].strip() != "AXLE":
+
+    def _type(sec: str) -> str:
+        return ini.sections.get(sec, {}).get("TYPE", "").split(";")[0].strip()
+
+    # AC solo crea TYPE=AXLE detrás: delante falla al cargar ("Cannot create suspension
+    # type: AXLE for wheel:0"; Auto-AC-Exporter docs/STATE.md 0.2.1). Un eje rígido delantero va como DWB.
+    front_axle = _type("FRONT") == "AXLE"
+    if _type("REAR") != "AXLE" and not front_axle:
         return None
     name = "suspensions.ini TYPE=AXLE: VERSION ≥ 4, LINK_COUNT, J<n> y ATTACH_REL_POS"
     bad = []
+    if front_axle:
+        bad.append("[FRONT] TYPE=AXLE (AC solo lo admite en [REAR]; usar DWB)")
+    if _type("REAR") != "AXLE":
+        return (name, False, "; ".join(bad))
     ver = ac_get_float(ini, "HEADER", "VERSION")
     if ver.status != "número" or ver.value is None or ver.value < 4:
         bad.append(f"[HEADER] VERSION={ver.raw!r} (< 4: ATTACH_REL_POS no se lee)")
