@@ -103,7 +103,7 @@ def plan_clone(
         raise ValueError(
             "indica el documento de evidencia (ruta a informe o info.json de la nueva exportación)"
         )
-    if not re.fullmatch(r"[1-9][0-9]*", new) or new in {
+    if not re.fullmatch(r"[1-9][0-9]{0,11}", new) or new in {
         v for v in by_version(current_rules(root))
     }:
         raise ValueError(

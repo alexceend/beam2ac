@@ -56,6 +56,12 @@ _RULES_PANEL: Any = None
 def _open_rules_panel() -> bool:
     """Abre la ventana del panel de reglas en otro proceso, sin consola (pythonw / CREATE_NO_WINDOW)."""
     global _RULES_PANEL
+    if getattr(
+        sys, "frozen", False
+    ):  # la versión empaquetada no incluye tools/: lanzaría otra copia de la app
+        raise WorkspaceError(
+            "el panel de reglas solo funciona desde el código fuente (python tools/rules_panel.py)"
+        )
     if _RULES_PANEL is not None and _RULES_PANEL.poll() is None:
         return False  # ya abierto
     exe = Path(sys.executable)

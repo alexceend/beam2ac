@@ -71,7 +71,7 @@ class AnalysisTest(unittest.TestCase):
 
 class GuardsTest(unittest.TestCase):
     def test_absolute_evidence_rejected(self):
-        for bad in ("C:/Users/x/a.zip", "/home/x/a.zip", "../a"):
+        for bad in ("D:/datos/a.zip", "/srv/a.zip", "../a"):
             with self.assertRaises(ValueError):
                 rp.plan_clone("40340", "777777", bad)
 
