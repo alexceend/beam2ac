@@ -616,7 +616,7 @@ def axle_problem(data_dir: str | Path) -> tuple[str, bool, str] | None:
         return ini.sections.get(sec, {}).get("TYPE", "").split(";")[0].strip()
 
     # AC solo crea TYPE=AXLE detrás: delante falla al cargar ("Cannot create suspension
-    # type: AXLE for wheel:0"; Auto-AC-Exporter docs/STATE.md 0.2.1). Un eje rígido delantero va como DWB.
+    # type: AXLE for wheel:0"; Auto-AC-Exporter docs/STATE.md 0.2.1). Delante va DWB.
     front_axle = _type("FRONT") == "AXLE"
     if _type("REAR") != "AXLE" and not front_axle:
         return None
