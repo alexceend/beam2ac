@@ -1798,10 +1798,6 @@ def validate_package(
     axle = axle_problem(car / "data")
     if axle is not None and not axle[1]:
         issues.append(Issue("error", "validador", f"{axle[0]}: {axle[2]}"))
-    from src.ac.car_validate import pressure_notes
-
-    for note in pressure_notes(car / "data"):
-        issues.append(Issue("warning", "calibracion.presion", note))
     # G2.20: modelo SCTM (VERSION ≥ 10) sin claves esenciales (AC leería 0)
     tyre = tyre_model_problem(car / "data")
     if tyre is not None and not tyre[1]:

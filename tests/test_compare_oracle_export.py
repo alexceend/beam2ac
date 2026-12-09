@@ -1,4 +1,4 @@
-"""tools/analysis/compare_oracle_export.py: claves equivalentes de dos exportaciones, con tolerancia."""
+"""tools/analysis/compare_oracle_export.py: claves equivalentes de dos exportaciones."""
 
 import tempfile
 import unittest

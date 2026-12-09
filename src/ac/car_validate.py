@@ -652,31 +652,6 @@ def axle_problem(data_dir: str | Path) -> tuple[str, bool, str] | None:
     return (name, True, f"{count} enlaces")
 
 
-def pressure_notes(data_dir: str | Path) -> list[str]:
-    """Avisos (no errores) de ``tyres.ini``: ``PRESSURE_IDEAL`` por debajo de ``PRESSURE_STATIC``.
-
-    Los neumáticos de Kunos llevan la presión ideal 5-8 psi POR ENCIMA de la estática (medianas de
-    27 calle / 13 semi / 38 competición en Auto-AC-Exporter, GPL-3.0, commit 413a88b) y en caliente
-    la presión sube unos 3 psi sobre la fría: con ideal ≤ estática el coche rueda sobre su ideal
-    desde el primer minuto. Solo informa: no cambia la física."""
-    path = Path(data_dir) / "tyres.ini"
-    if not path.is_file():
-        return []
-    ini = read_ini_ac(path)
-    notes = []
-    for sec in ini.sections:
-        if sec not in ("FRONT", "REAR") and not re.fullmatch(r"(FRONT|REAR)_\d+", sec):
-            continue
-        s = ac_get_float(ini, sec, "PRESSURE_STATIC")
-        i = ac_get_float(ini, sec, "PRESSURE_IDEAL")
-        if s.value is not None and i.value is not None and i.value <= s.value:
-            notes.append(
-                f"[{sec}] PRESSURE_IDEAL={i.value:g} <= PRESSURE_STATIC={s.value:g} psi "
-                "(en Kunos la ideal es 5-8 psi mayor)"
-            )
-    return notes
-
-
 def gears_problem(data_dir: str | Path) -> tuple[str, bool, str] | None:
     """``[GEARS] COUNT`` entero ≥ 1 y ``GEAR_R``, ``GEAR_1``…``GEAR_<COUNT>`` números
     finitos ≠ 0 (G2.18).

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,12 @@ KEYS: list[tuple[str, str, str, float]] = [
     ("tyres.ini", "FRONT", "RADIUS", 0.03),
     ("tyres.ini", "REAR", "RADIUS", 0.03),
 ]
+# CLAUDE.md: no se escribe en ellas (safe_paths no las cubre)
+IMMUTABLE = {
+    "research_automation_exe",
+    "experimental_g3_tyres",
+    "referencias_protegidas",
+}
 MAX_GEARS = 12  # GEAR_1..GEAR_n se leen hasta COUNT; tope para un archivo corrupto
 
 
@@ -58,12 +65,19 @@ def power_peak(path: Path) -> tuple[float, float] | None:
             row = (float(a), float(b))
         except ValueError:
             continue
-        if sep and (best is None or row[1] > best[1]):
+        if (
+            sep
+            and math.isfinite(row[0])
+            and math.isfinite(row[1])
+            and (best is None or row[1] > best[1])
+        ):
             best = row
     return best
 
 
-def _row(name: str, ours: float | None, ref: float | None, tol: float) -> dict[str, Any]:
+def _row(
+    name: str, ours: float | None, ref: float | None, tol: float
+) -> dict[str, Any]:
     if ours is None or ref is None:
         state = "falta_en_beam2ac" if ours is None else "falta_en_oraculo"
         return {"key": name, "ours": ours, "oracle": ref, "status": state}
@@ -99,7 +113,9 @@ def compare(ours: Path, oracle: Path) -> dict[str, Any]:
                 0.02,
             )
         )
-    a, b = power_peak(ours / "data" / "power.lut"), power_peak(oracle / "data" / "power.lut")
+    a, b = power_peak(ours / "data" / "power.lut"), power_peak(
+        oracle / "data" / "power.lut"
+    )
     rows.append(_row("power.lut:peak_rpm", a and a[0], b and b[0], 0.05))
     rows.append(_row("power.lut:peak_value", a and a[1], b and b[1], 0.05))
     diff = [r for r in rows if r["status"] != "igual"]
@@ -128,10 +144,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--oracle", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
-    from src.safe_paths import new_output_dir
+    from src.safe_paths import ProtectedPathError, new_output_dir
 
+    if any(p in IMMUTABLE for p in args.out.resolve().parts):
+        print(
+            f"--out dentro de una carpeta inmutable ({sorted(IMMUTABLE)})",
+            file=sys.stderr,
+        )
+        return 2
     rep = compare(args.ours, args.oracle)
-    out = new_output_dir(args.out)
+    try:
+        out = new_output_dir(args.out)
+    except ProtectedPathError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     (out / "oracle_comparison.json").write_text(json.dumps(rep, indent=1), "utf-8")
     (out / "oracle_comparison.md").write_text(to_markdown(rep), "utf-8")
     print(f"{rep['different']}/{rep['total']} fuera de tolerancia -> {out}")

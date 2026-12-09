@@ -15,8 +15,7 @@ usados como texto (más oscuros) y los grises de texto secundario.
 
 ## Referencias consultadas (sin código copiado)
 - [Auto-AC-Exporter](https://github.com/djadania/Auto-AC-Exporter) (GPL-3.0, commit `413a88b`): exportador para Automation → AC. De su documentación
-  (`docs/STATE.md`, `docs/ISSUES.md`) salen la comprobación de `TYPE=AXLE` solo detrás (`car_validate.axle_problem`), el aviso de presión
-  ideal frente a estática (`car_validate.pressure_notes`) y la idea del comparador `tools/analysis/compare_oracle_export.py`. Solo ideas y
+  (`docs/STATE.md`, `docs/ISSUES.md`) salen la comprobación de `TYPE=AXLE` solo detrás (`car_validate.axle_problem`), la idea del comparador `tools/analysis/compare_oracle_export.py`. Solo ideas y
   medianas citadas; no se ha copiado su código ni sus binarios, sonidos o bancos.
 
 ## Componentes de terceros que no se incluyen

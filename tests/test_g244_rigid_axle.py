@@ -148,23 +148,3 @@ class TestThinning(unittest.TestCase):
         self.assertEqual(len(kept), 5)
         self.assertEqual(kept, links[:5])
         self.assertEqual(_thin_to_five_dof(nodes, [], (0.0, 0.0, 0.0)), [])
-
-
-class TestPressureNotes(unittest.TestCase):
-    def test_ideal_not_above_static_is_noted(self) -> None:
-        import tempfile
-        from pathlib import Path
-
-        from src.ac.car_validate import pressure_notes
-
-        def run(text: str) -> list[str]:
-            with tempfile.TemporaryDirectory() as d:
-                (Path(d) / "tyres.ini").write_text(text, "utf-8")
-                return pressure_notes(d)
-
-        self.assertEqual(run("[FRONT]\nPRESSURE_STATIC=26\nPRESSURE_IDEAL=32\n"), [])
-        notes = run(
-            "[FRONT]\nPRESSURE_STATIC=26\nPRESSURE_IDEAL=26\n[REAR_1]\nPRESSURE_STATIC=28\nPRESSURE_IDEAL=20\n"
-        )
-        self.assertEqual(len(notes), 2)
-        self.assertEqual(run("[HEADER]\nVERSION=10\n"), [])
