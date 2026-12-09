@@ -1,6 +1,6 @@
 [project]
 name = "beam2ac"
-version = "0.1.5"
+version = "1.0.0"
 description = "Conversor de coches de Automation (exportados a BeamNG.drive) a Assetto Corsa"
 license = "GPL-3.0-only"
 requires-python = ">=3.11"
