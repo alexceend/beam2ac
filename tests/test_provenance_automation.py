@@ -1145,6 +1145,8 @@ class TestTractionRuleOnCorpus(unittest.TestCase):
                         r.key
                         for r in catalog().rules.values()
                         if r.kind != "applicability"
+                        and "_230110"
+                        not in r.id  # clones provisionales de otra versión
                         and ("_axle" in r.id or r.id.startswith("susp.axle_"))
                         and not any(f"_j{n}_" in r.id + "_" for n in (5, 6, 7))
                         and "nodriver" not in r.id  # el test usa piloto de 70 kg
@@ -1157,6 +1159,7 @@ class TestTractionRuleOnCorpus(unittest.TestCase):
                         r.key
                         for r in catalog().rules.values()
                         if ("_lockc" in r.id or "_openmode" in r.id)
+                        and "_230110" not in r.id
                         and not r.id.endswith("_40340")  # reglas de 40340 + camsoEngine
                     }
                 # G2.16: por eje con doble triángulo medido; dirección con DWB delantero
