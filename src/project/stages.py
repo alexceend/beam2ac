@@ -217,6 +217,14 @@ def run_physics(ctx: RunContext, out: Path) -> dict[str, Any]:
         "mass_kg": getattr(pv.geometry, "total_mass", None) if pv.geometry else None,
     }
     _write_json(out / "preview.json", data)
+    from src import lenient
+
+    if (
+        lenient.enabled()
+    ):  # modo mejor esfuerzo: tren motriz leído sin las reglas de Automation
+        from src.ac.best_effort import read_generic_powertrain
+
+        _write_json(out / "generic_powertrain.json", read_generic_powertrain(pv))
     return {
         "ok": pv.ok,
         "rendered": sorted(pv.rendered),
@@ -671,6 +679,10 @@ _PREVIEW_CODE = (
     "src/extract/suspension.py",
     "src/extract/mass_geometry.py",
     "src/extract/aero.py",
+    "src/extract/wheels.py",
+    "src/extract/nodes.py",
+    "src/ac/best_effort.py",  # modo mejor esfuerzo: generic_powertrain.json
+    "src/lenient.py",
 )
 
 

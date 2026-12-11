@@ -48,7 +48,19 @@ class ZipMember:
             return read_member_capped(zf, self.member)
 
     def read_text(self, encoding: str = "utf-8") -> str:
-        return self.read_bytes().decode(encoding)
+        data = self.read_bytes()
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            from src import lenient
+
+            if not lenient.enabled():
+                raise
+            # mejor esfuerzo: archivos guardados en Windows-1252/Latin-1
+            lenient.note(
+                "encoding", self.member, "no es UTF-8", "se lee como Windows-1252"
+            )
+            return data.decode("cp1252", "replace")
 
     def __str__(self) -> str:
         return f"{self.zip_path}!/{self.member}"

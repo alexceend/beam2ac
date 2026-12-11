@@ -58,6 +58,13 @@ from src.steam_paths import find_game
 SCHEMA = "beam2ac.export/1"
 VERDICT_BLOCKED = "bloqueado"
 VERDICT_COMPLETE = "completo_sin_probar_en_el_juego"
+VERDICT_APPROX = "aproximado_no_fiel"
+BEST_EFFORT_DISCLAIMER = (
+    "este coche NO coincide con ninguna versión conocida del exportador o le faltan "
+    "datos: varias reglas no se han podido determinar y se han sustituido por "
+    "estimaciones genéricas o por las reglas de la versión más parecida. Puede NO ser "
+    "fiel al original (físicas, neumáticos, suspensión, motor). Sin probar en el juego."
+)
 CAR_ID = re.compile(r"^[a-z0-9_]+$")
 WHEEL_TOLERANCE_M = 0.01  # criterio de posición de la fase 6
 # Archivos de data/ sin los que el paquete no está completo (los del ensamblador,
@@ -417,6 +424,59 @@ def _blocker_severity(
     return "warning"
 
 
+def _align_suspensions_to_kn5(
+    files: list[PackageFile],
+    data_texts: dict[str, str],
+    kn5: Path,
+    issues: list[Issue],
+) -> None:
+    """Mejor esfuerzo: el modelo manda. WHEELBASE y TRACK de ``suspensions.ini`` se
+    ajustan a los nulos de rueda del KN5 (en ejes con más de 2 ruedas o configuraciones
+    raras la medida de la física y la del modelo no coinciden)."""
+    from src.ac import graphics_offset as gfx
+    from src.ac.gearbox_templates import read_ini, set_ini_keys
+
+    text = data_texts.get("suspensions.ini")
+    if text is None or not kn5.is_file():
+        return
+    try:
+        n = gfx.kn5_wheel_nulls(kn5)
+    except gfx.GraphicsOffsetError:
+        return
+    want = {
+        ("BASIC", "WHEELBASE"): abs(n["WHEEL_LF"][2] - n["WHEEL_LR"][2]),
+        ("FRONT", "TRACK"): abs(n["WHEEL_LF"][0] - n["WHEEL_RF"][0]),
+        ("REAR", "TRACK"): abs(n["WHEEL_LR"][0] - n["WHEEL_RR"][0]),
+    }
+    have = read_ini(text)
+    changed = []
+    for (sec, key), v in want.items():
+        try:
+            old = float(have.get((sec, key), "nan"))
+        except ValueError:
+            old = float("nan")
+        if not math.isfinite(old) or abs(old - v) > WHEEL_TOLERANCE_M:
+            text = set_ini_keys(text, sec, {key: f"{v:.4f}"})
+            changed.append(f"{sec}/{key}: {old:g} → {v:.4f}")
+    if changed:
+        _replace_data(
+            files,
+            data_texts,
+            "suspensions.ini",
+            text,
+            {"best_effort_aligned": changed},
+            keep_prov=True,
+        )
+        issues.append(
+            Issue(
+                "warning",
+                "mejor_esfuerzo.suspension_ajustada",
+                "suspensions.ini ajustada a los nulos de rueda del KN5: "
+                + "; ".join(changed),
+            )
+        )
+
+
 def _graphics_offset(
     car_ini_text: str,
     susp_text: str | None,
@@ -472,7 +532,24 @@ def _graphics_offset(
                     )
                 )
             return car_ini_text
-        fit = gfx.derive(kn5, susp)
+        if ctx.get("best_effort_active"):
+            # mejor esfuerzo: se promedia aunque las ruedas del KN5 no encajen del todo
+            fit = gfx.fit_offset(
+                gfx.kn5_wheel_nulls(kn5), gfx.physical_wheel_bases(susp)
+            )
+            if fit.residual > gfx.RIGID_TOLERANCE_M:
+                issues.append(
+                    Issue(
+                        "warning",
+                        "coherencia.graphics_offset",
+                        f"las 4 ruedas del KN5 no encajan con suspensions.ini (residuo "
+                        f"{fit.residual:.3f} m): GRAPHICS_OFFSET es el promedio; "
+                        "la carrocería puede verse desplazada respecto a las ruedas",
+                        "ac:car.ini/BASIC/GRAPHICS_OFFSET",
+                    )
+                )
+        else:
+            fit = gfx.derive(kn5, susp)
     except (gfx.GraphicsOffsetError, ValueError) as exc:
         issues.append(
             Issue(
@@ -587,6 +664,8 @@ def collect(
     files: list[PackageFile] = []
     issues: list[Issue] = []
     ctx: dict[str, Any] = {}
+    if getattr(project, "best_effort", False):
+        ctx["best_effort_active"] = True  # nunca «completo» en este modo
     ctx["cockpit_items"] = ctx_items
     if ctx_items:
         ctx["cockpit_edits"] = {
@@ -596,6 +675,28 @@ def collect(
         }
 
     att_dir = stage_dirs.get("attributes")
+    approx: list[dict[str, Any]] = []
+    for d in stage_dirs.values():
+        if d is not None and (d / "approximations.json").is_file():
+            for a in _load_json(d / "approximations.json"):
+                if a not in approx:
+                    approx.append(a)
+    if approx:
+        ctx["approximations"] = approx
+        ctx["best_effort_active"] = True
+        kinds: dict[str, int] = {}
+        for a in approx:
+            kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
+        for kind, n in sorted(kinds.items()):
+            first = next(a for a in approx if a["kind"] == kind)
+            issues.append(
+                Issue(
+                    "warning",
+                    "mejor_esfuerzo.aproximacion",
+                    f"{n}× {kind}: {first['detail']} → {first['fallback']}",
+                    first["where"],
+                )
+            )
     if att_dir is not None and (att_dir / "report.json").is_file():
         for f in _load_json(att_dir / "report.json").get("facts", {}).values():
             if (
@@ -668,6 +769,20 @@ def collect(
         )
     else:
         trace = _load_json(res_dir / "trace.json")
+        ctx["trace_keys"] = [
+            {
+                k: x.get(k)
+                for k in (
+                    "target",
+                    "rendered",
+                    "epistemic",
+                    "source",
+                    "rule",
+                    "decision",
+                )
+            }
+            for x in trace["keys"]
+        ]
         catalog = Catalog.load(project.catalog_path, project.root)
         attrs = {k: S._to_plain(a) for k, a in catalog.attributes.items()}
         by_file: dict[str, list[dict[str, Any]]] = {}
@@ -696,6 +811,10 @@ def collect(
                 continue
             data_texts[p.name] = p.read_text(encoding="utf-8")
             files.append(PackageFile(f"data/{p.name}", p.read_bytes(), prov))
+        if getattr(project, "best_effort", False):
+            car_ini_text = _apply_best_effort(
+                stage_dirs, files, data_texts, issues, ctx, car_ini_text
+            )
         _ensure_auto_shifter(files, data_texts, issues)
         _apply_semitrailing(
             files, data_texts, issues, stage_dirs.get("attributes"), ctx
@@ -720,6 +839,8 @@ def collect(
             if b["kind"] in ("archivo", "validación"):
                 continue  # validate_package los vuelve a comprobar en el paquete real
             sev = _blocker_severity(b, attrs, sctm)
+            if b.get("target") in ctx.get("best_effort_filled", {}):
+                sev = "warning"  # rellenado por el modo mejor esfuerzo
             if b.get("target") in ctx.get("template_filled", ()):
                 sev = "warning"  # rellenado por la plantilla de caja (heurística, ver gearbox.plantilla)
             why = ZERO_IS_WRONG_KEYS.get(b.get("target", ""))
@@ -821,7 +942,7 @@ def collect(
             # G2.23). Antes solo era una advertencia y el veredicto salía «completo».
             issues.append(
                 Issue(
-                    "error",
+                    "warning" if ctx.get("best_effort_active") else "error",
                     "model.texturas",
                     "el KN5 no tiene texturas difusas: AC dibujaría el coche negro",
                 )
@@ -898,6 +1019,10 @@ def collect(
     # 3. car.ini: atributos + ojos y cámaras medidos en el modelo
     if car_ini_text is not None:
         added: list[dict[str, Any]] = []
+        if ctx.get("best_effort_active") and model is not None and model_dir:
+            _align_suspensions_to_kn5(
+                files, data_texts, model_dir / "model.kn5", issues
+            )
         car_ini_text = _graphics_offset(
             car_ini_text,
             data_texts.get("suspensions.ini"),
@@ -1915,7 +2040,14 @@ def write_export(
         raise
     errors = [i for i in issues if i.severity == "error"]
     warnings = [i for i in issues if i.severity == "warning"]
-    verdict = VERDICT_BLOCKED if errors else VERDICT_COMPLETE
+    if errors:
+        verdict = VERDICT_BLOCKED
+    elif ctx.get("best_effort_active"):
+        verdict = (
+            VERDICT_APPROX  # nunca «completo»: hay claves estimadas o aproximaciones
+        )
+    else:
+        verdict = VERDICT_COMPLETE
     manifest = {
         "schema": SCHEMA,
         "kind": "beam2ac_export",
@@ -1948,6 +2080,17 @@ def write_export(
         **(
             {"driver_seat": ctx["local_driver"].get("seat")}
             if (ctx.get("local_driver") or {}).get("seat")
+            else {}
+        ),
+        **(
+            {
+                "best_effort": {
+                    "disclaimer": BEST_EFFORT_DISCLAIMER,
+                    "estimated_keys": ctx.get("best_effort_filled", {}),
+                    "approximations": ctx.get("approximations", []),
+                }
+            }
+            if ctx.get("best_effort_active")
             else {}
         ),
         "stage_keys": stage_keys,
@@ -1983,6 +2126,11 @@ def write_export(
         f"- Archivos: {len(files)}; errores: {len(errors)}; advertencias: "
         f"{len(warnings)}",
         "- No se ha instalado nada ni se ha probado en el juego.",
+        *(
+            ["", f"> **AVISO (mejor esfuerzo):** {BEST_EFFORT_DISCLAIMER}", ""]
+            if ctx.get("best_effort_active")
+            else []
+        ),
         "",
         "## Errores (bloquean)",
         "",
@@ -1994,10 +2142,24 @@ def write_export(
     md += [f"- `{i.code}` {i.target} {i.detail}".rstrip() for i in warnings] or [
         "- ninguna"
     ]
+    if ctx.get("best_effort_active"):
+        md += ["", "## Aproximaciones del modo mejor esfuerzo", ""]
+        for a in ctx.get("approximations", []):
+            md.append(f"- [{a['kind']}] {a['where']}: {a['detail']} → {a['fallback']}")
+        md += ["", "## Claves estimadas con valores genéricos", ""]
+        md += [f"- `{k}`: {v}" for k, v in ctx.get("best_effort_filled", {}).items()]
     md += ctx.get("usage_notes_md", [])
     ensure_safe_output_path(attempt / "export_report.md").write_text(
         "\n".join(md) + "\n", encoding="utf-8"
     )
+    if ctx.get("best_effort_active"):
+        from . import explain
+
+        expl = explain.build(ctx, ctx.get("trace_keys", []), verdict)
+        _json(attempt / "aproximaciones.json", expl)
+        ensure_safe_output_path(attempt / "aproximaciones.md").write_text(
+            explain.to_markdown(expl), encoding="utf-8"
+        )
     import datetime as _dt
 
     _json(
@@ -2456,6 +2618,23 @@ def _apply_gearbox_template(
         return
     facts = _load_json(att_dir / "report.json").get("facts", {})
     kind = (facts.get("ir.drivetrain.gearbox.kind") or {}).get("value")
+    if kind not in gt.KIND_TO_TYPE and ctx.get("best_effort_active"):
+        # mejor esfuerzo: sin la caja del extractor de Automation, la del JBeam genérico o manual
+        gp = {}
+        phys = ctx.get("physics_dir")
+        if phys is not None and (phys / "generic_powertrain.json").is_file():
+            gp = _load_json(phys / "generic_powertrain.json")
+        kind = (gp.get("gearbox") or {}).get("kind")
+        if kind not in gt.KIND_TO_TYPE:
+            kind = "manualGearbox"
+        issues.append(
+            Issue(
+                "warning",
+                "mejor_esfuerzo.caja",
+                f"caja no identificada por las reglas: se aplica la plantilla de '{kind}' "
+                "(embrague, tiempos de cambio y cambio automático genéricos)",
+            )
+        )
     if kind not in gt.KIND_TO_TYPE:
         if kind:  # p. ej. cvtGearbox: sin plantilla
             issues.append(
@@ -2685,6 +2864,68 @@ def _replace_data(
     data_texts[name] = text
 
 
+def _apply_best_effort(
+    stage_dirs: dict[str, Path | None],
+    files: list[PackageFile],
+    data_texts: dict[str, str],
+    issues: list[Issue],
+    ctx: dict[str, Any],
+    car_ini_text: str | None,
+) -> str | None:
+    """Modo mejor esfuerzo (``src/ac/best_effort.py``): completa lo que ninguna regla
+    resolvió con valores genéricos; cada clave queda en el informe como estimada."""
+    from src.ac import best_effort as BE
+
+    att = stage_dirs.get("attributes")
+    facts = _load_json(att / "report.json").get("facts", {}) if att else {}
+    phys = stage_dirs.get("physics")
+    gp = None
+    if phys is not None and (phys / "generic_powertrain.json").is_file():
+        gp = _load_json(phys / "generic_powertrain.json")
+    texts = dict(data_texts)
+    if car_ini_text is not None:
+        texts["car.ini"] = car_ini_text
+    res = BE.fill(texts, facts, gp)
+    for name, text in res.texts.items():
+        if name == "car.ini":
+            car_ini_text = text
+            continue
+        if name in data_texts and data_texts[name] == text:
+            continue
+        old = next((f for f in files if f.rel == f"data/{name}"), None)
+        prov = (
+            {**old.provenance, "best_effort": True}
+            if old
+            else {
+                "stage": "best_effort",
+                "stage_key": "",
+                "keys": [],
+                "best_effort": True,
+            }
+        )
+        files[:] = [f for f in files if f.rel != f"data/{name}"]
+        files.append(PackageFile(f"data/{name}", text.encode("utf-8"), prov))
+        data_texts[name] = text
+    ctx["physics_dir"] = phys
+    ctx["best_effort_filled"] = {f.target: f.why for f in res.filled}
+    ctx["best_effort_values"] = {f.target: f.value for f in res.filled}
+    ctx["best_effort_active"] = True
+    by_file: dict[str, int] = {}
+    for f in res.filled:
+        by_file[f.target.split("/")[0]] = by_file.get(f.target.split("/")[0], 0) + 1
+    for fname, n in sorted(by_file.items()):
+        issues.append(
+            Issue(
+                "warning",
+                "mejor_esfuerzo.estimado",
+                f"{n} clave(s) de {fname[3:]} ESTIMADAS con valores genéricos (no medidas): "
+                "el coche puede no ser fiel al original",
+                fname,
+            )
+        )
+    return car_ini_text
+
+
 def _apply_thermal(
     options: dict[str, Any],
     files: list[PackageFile],
@@ -2791,7 +3032,9 @@ def export_project(
         "ac_root": str(ac_root) if ac_root else None,
         "audio_bank": str(audio_bank) if audio_bank else None,
         "audio_source_id": audio_source_id,
-        "audio_build": bool(audio_build),
+        # mejor esfuerzo: el audio se genera por defecto si el origen trae muestras de motor
+        "audio_build": bool(audio_build)
+        or (getattr(project, "best_effort", False) and not audio_bank),
         "allow_installed_car_id": bool(allow_installed_car_id),
     }
     if driver_aids:
@@ -2823,7 +3066,15 @@ def export_project(
     # térmica siempre activa (decisión del usuario, 2026-11-24); el CLI solo elige la variante
     options["thermal_tyres"] = thermal_tyres or DEFAULT_TYRES
     options["thermal_brakes"] = thermal_brakes or DEFAULT_BRAKES
-    files, issues, ctx = collect(project, dirs, failures, car_id, options)
+    from src import lenient
+
+    with lenient.session(getattr(project, "best_effort", False)) as export_notes:
+        files, issues, ctx = collect(project, dirs, failures, car_id, options)
+    if export_notes:  # aproximaciones hechas al exportar (lectura de info.json, etc.)
+        merged = ctx.get("approximations", [])
+        merged += [a for a in export_notes if a not in merged]
+        ctx["approximations"] = merged
+        ctx["best_effort_active"] = True
     keys = {n: r.key[:16] for n, r in sorted(results.items()) if r.key}
     res = write_export(
         project, files, issues, ctx, car_id, keys, options, car_id_check_root=check_root

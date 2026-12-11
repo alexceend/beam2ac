@@ -67,6 +67,19 @@ _FUNCTIONS: dict[str, Any] = {
         n: getattr(math, n)
         for n in ("floor", "ceil", "sqrt", "sin", "cos", "tan", "exp", "atan")
     },
+    # resto de la biblioteca math de Lua 5.1 (aparece en mods modernos: rad(), atan2()...)
+    "rad": math.radians,
+    "deg": math.degrees,
+    "asin": math.asin,
+    "acos": math.acos,
+    "atan2": math.atan2,
+    "sinh": math.sinh,
+    "cosh": math.cosh,
+    "tanh": math.tanh,
+    "log": math.log,
+    "log10": math.log10,
+    "pow": math.pow,
+    "fmod": math.fmod,
     "abs": abs,
     "min": min,
     "max": max,
@@ -104,6 +117,15 @@ def _tokenize(text: str) -> list[tuple[str, Any]]:
             i = start
             while i < n and (text[i].isalnum() or text[i] == "_"):
                 i += 1
+            # $tabla.campo.campo (variables con estructura de los coches actuales)
+            while (
+                i + 1 < n
+                and text[i] == "."
+                and (text[i + 1].isalpha() or text[i + 1] == "_")
+            ):
+                i += 1
+                while i < n and (text[i].isalnum() or text[i] == "_"):
+                    i += 1
             if i == start:
                 raise ExpressionError(f"'$' sin nombre de variable en {text!r}")
             tokens.append(("var", "$" + text[start:i]))
@@ -116,6 +138,17 @@ def _tokenize(text: str) -> list[tuple[str, Any]]:
                 tokens.append(("fn", word))
                 continue
             if word not in _KEYWORDS:
+                from src import lenient
+
+                if lenient.enabled():
+                    lenient.note(
+                        "expression",
+                        "jbeam",
+                        f"identificador no soportado {word!r}",
+                        "se toma nil",
+                    )
+                    tokens.append(("kw", "nil"))
+                    continue
                 raise ExpressionError(
                     f"identificador no soportado {word!r} en {text!r}"
                 )
@@ -153,6 +186,16 @@ def _truthy(value: Any) -> bool:
 
 def _num(value: Any, op: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
+        from src import lenient
+
+        if value is None and lenient.enabled():
+            lenient.note(
+                "expression",
+                "jbeam",
+                f"operación aritmética '{op}' con nil",
+                "se toma 0",
+            )
+            return 0.0
         raise ExpressionError(
             f"operación aritmética '{op}' con valor no numérico {value!r}"
         )
@@ -185,7 +228,16 @@ class _Parser:
             raise ExpressionError("expresión vacía")
         result = self._or()
         if self._peek() is not None:
-            raise ExpressionError(f"token inesperado {self._peek()[1]!r}")
+            from src import lenient
+
+            if not lenient.enabled():
+                raise ExpressionError(f"token inesperado {self._peek()[1]!r}")
+            lenient.note(
+                "expression",
+                "jbeam",
+                f"token inesperado {self._peek()[1]!r}",
+                "se usa el valor de la parte que sí se entiende",
+            )
         return result
 
     # Nota: se evalúan ambos lados de and/or; con este subconjunto no hay efectos
@@ -292,7 +344,13 @@ class _Parser:
             except (TypeError, ValueError) as exc:
                 raise ExpressionError(f"{value}(): {exc}") from None
         if kind == "var":
-            return self.variables.get(value)
+            if value in self.variables or "." not in value:
+                return self.variables.get(value)
+            base, *path = value.split(".")
+            cur: Any = self.variables.get(base)
+            for part in path:  # nil si falta cualquier eslabón (semántica de Lua)
+                cur = cur.get(part) if isinstance(cur, dict) else None
+            return cur
         if kind == "kw" and value in ("nil", "true", "false"):
             return {"nil": None, "true": True, "false": False}[value]
         if kind == "op" and value == "(":

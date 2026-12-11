@@ -43,6 +43,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from src import lenient
+
 from . import schema as S
 from . import transforms, units
 from .compare import same_as_written
@@ -111,6 +113,16 @@ def compute_families(catalog: Catalog, ctx: VehicleContext) -> None:
         results = [eval_condition(c, ctx) for c in fam.membership]
         if fam.membership and all(r is True for r, _ in results):
             ctx.families.append(fam.id)
+        elif fam.membership and lenient.enabled():
+            # mejor esfuerzo: un coche fuera de las versiones conocidas usa las reglas
+            # de la familia (el hecho exporter_version ya es el de la versión más parecida)
+            ctx.families.append(fam.id)
+            lenient.note(
+                "family",
+                fam.id,
+                "pertenencia no demostrada: " + "; ".join(w for _, w in results),
+                "se aplican las reglas de la familia (no verificado)",
+            )
         ctx.family_evidence[fam.id] = [why for _, why in results]
 
 
@@ -438,6 +450,27 @@ class ResolutionEngine:
         return res
 
     def _resolve(self, target: str) -> Resolution:
+        out = self._resolve_strict(target)
+        if lenient.enabled() and out.value is not None:
+            was = None
+            if out.requires_approval:
+                was = "propuesta sin aprobar"
+                out.requires_approval = False
+            if out.status in ("ambiguous", "manual_required"):
+                was = was or f"estado {out.status}"
+            if was:
+                # mejor esfuerzo: se usa el valor calculado (queda marcado en la traza)
+                out.status = "inferred"
+                out.reasons.append(f"MEJOR ESFUERZO: se usa el valor pese a: {was}")
+                lenient.note(
+                    "rule_relaxed",
+                    target,
+                    f"{was}; incidencias: {out.open_issues[:2]}",
+                    f"se usa {_short(out.value)}",
+                )
+        return out
+
+    def _resolve_strict(self, target: str) -> Resolution:
         attr = self.catalog.attributes.get(target)
         out = Resolution(target, "manual_required", unit=attr.unit if attr else "")
         cands = [self._evaluate(r) for r in self.catalog.rules_for(target)]

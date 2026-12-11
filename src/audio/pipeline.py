@@ -172,6 +172,87 @@ def _build(spec: dict[str, Any], out: Path, car_id: str) -> tuple[Path, float]:
     return dst, gain_db
 
 
+def _audio_root(vehicle_dir: Path) -> Path:
+    root = Path(vehicle_dir)
+    if not (root / "art" / "sound").is_dir() and root.parent.name == "vehicles":
+        root = root.parent.parent
+    return root
+
+
+def ensure_wavs(
+    vehicle_dir: Path | str, work: Path, car_id: str
+) -> tuple[Path, str | None]:
+    """Las exportaciones recientes de Automation (230110…) guardan las muestras de motor
+    como MP3/Ogg con extensión ``.wav`` (cabecera ``ID3``/``OggS``): el generador de bancos
+    exige RIFF/WAVE y las descartaba TODAS (el coche salía sin sonido). Si hay alguna así y
+    ``ffmpeg`` está en el PATH, se hace una copia de ``art/sound`` con WAV PCM reales y se
+    devuelve su raíz; si no hay ``ffmpeg`` se devuelve el origen y el motivo."""
+    import shutil
+    import subprocess
+
+    root = _audio_root(Path(vehicle_dir))
+    snd = root / "art" / "sound"
+    if not snd.is_dir():
+        return Path(vehicle_dir), None
+    bad = []
+    for f in snd.rglob("*"):
+        if not f.is_file() or f.suffix.lower() not in (".wav", ".ogg", ".mp3", ".flac"):
+            continue
+        with open(f, "rb") as fh:
+            head = fh.read(12)
+        if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+            bad.append(f)
+    if not bad:
+        return Path(vehicle_dir), None
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return Path(vehicle_dir), (
+            f"{len(bad)} muestras .wav no son RIFF/WAVE (MP3/Ogg con extensión .wav) y no "
+            "hay ffmpeg en el PATH para convertirlas"
+        )
+    from src.safe_paths import claim_output_dir
+
+    new_root = claim_output_dir(Path(work) / f"_wavsrc_{car_id}")
+    dst_snd = new_root / "art" / "sound"
+    failed: list[str] = []
+    for f in snd.rglob("*"):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(snd)
+        tgt = dst_snd / rel
+        tgt.parent.mkdir(parents=True, exist_ok=True)
+        if f in bad:
+            if tgt.exists():
+                continue
+            r = subprocess.run(
+                [
+                    ffmpeg,
+                    "-v",
+                    "error",
+                    "-y",
+                    "-i",
+                    str(f),
+                    "-acodec",
+                    "pcm_s16le",
+                    "-f",
+                    "wav",
+                    str(tgt),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if r.returncode != 0:
+                failed.append(f"{rel}: {r.stderr.strip()[:120]}")
+                tgt.unlink(missing_ok=True)
+        elif not tgt.exists():
+            shutil.copyfile(f, tgt)
+    note = f"{len(bad) - len(failed)} muestras MP3/Ogg convertidas a WAV con ffmpeg"
+    if failed:
+        note += f"; {len(failed)} no se pudieron convertir ({failed[0]})"
+    return new_root, note
+
+
 def run(
     vehicle_dir: Path | str,
     car_id: str,
@@ -182,7 +263,10 @@ def run(
 ) -> dict[str, Any]:
     """Genera ``out`` (carpeta NUEVA). Con ``build=False`` solo deja el plan (``spec.json``) sin
     generar el banco; no simula nada."""
+    vehicle_dir, transcode_note = ensure_wavs(vehicle_dir, Path(out).parent, car_id)
     scan = scan_audio(vehicle_dir)
+    if transcode_note:
+        scan.setdefault("problems", []).append(transcode_note)
     plan = build_plan(scan, car_id, idle_rpm, limiter_rpm)
     report: dict[str, Any] = {
         "car_id": car_id,

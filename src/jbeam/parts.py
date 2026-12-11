@@ -101,7 +101,17 @@ class PartIndex:
     def _load_bytes(self, path: SourceFile, data: bytes) -> None:
         self.files.append(path)
         try:
-            text = data.decode("utf-8")
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError:
+                from src import lenient
+
+                if not lenient.enabled():
+                    raise
+                lenient.note(
+                    "encoding", str(path), "no es UTF-8", "se lee como Windows-1252"
+                )
+                text = data.decode("cp1252", "replace")
         except UnicodeDecodeError as exc:
             self.file_errors[path] = JBeamSyntaxError(
                 f"no es UTF-8 válido ({exc.reason})", 1, exc.start + 1, str(path)

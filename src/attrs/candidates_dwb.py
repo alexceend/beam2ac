@@ -43,6 +43,7 @@ from src.coords import beamng_to_ac
 from src.extract.components import collect_beams
 from src.extract.nodes import collect_nodes
 from src.jbeam import ResolvedConfig, parse_table
+from src import lenient
 
 MIN_LINK_SPRING = 1000.0  # N/m: por debajo, el enlace es nominal (no estructural)
 
@@ -230,6 +231,8 @@ def axle_wheels(resolved: ResolvedConfig, side: str = "right") -> dict[str, str]
     nodes = {n.id: n for n in collect_nodes(resolved)}
     found = []
     for w in _wheel_rows(resolved):
+        if lenient.enabled() and (w["node1"] not in nodes or w["node2"] not in nodes):
+            continue  # rueda con nodos de otra pieza no activa: no cuenta como eje
         c = [(a + b) / 2 for a, b in zip(nodes[w["node1"]].pos, nodes[w["node2"]].pos)]
         if (c[0] < 0) == (side == "right"):
             found.append((c[1], w["name"]))

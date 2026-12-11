@@ -105,6 +105,17 @@ def parse_table(
             )
         if header is None:
             if not item or not all(isinstance(v, str) for v in item):
+                from src import lenient
+
+                if lenient.enabled():
+                    # BeamNG descarta una sección sin cabecera válida: se hace igual
+                    lenient.note(
+                        "table_header",
+                        "jbeam",
+                        f"elemento {index}: cabecera inválida {item!r}",
+                        "se ignora la sección",
+                    )
+                    return JBeamTable((), [], modifiers, ["cabecera inválida"])
                 raise TableFormatError(
                     f"elemento {index}: la cabecera debe ser una lista de "
                     f"cadenas: {item!r}"

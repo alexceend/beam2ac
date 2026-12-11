@@ -20,6 +20,8 @@ El collider se mide en el KN5 BASE (antes de mover el volante), como en v7.
 
 from __future__ import annotations
 
+import bisect
+
 import math
 from pathlib import Path
 from typing import Any
@@ -151,15 +153,24 @@ def _envelope(
     return out
 
 
+def _segments(zs: list[float], env: list[tuple[float, float]]):
+    """(tramo, t, altura) de cada punto de la envolvente: solo dependen de ``zs``."""
+    inner = zs[1:-1]
+    out = []
+    for z, e in env:
+        i = max(0, min(len(zs) - 2, bisect.bisect_right(inner, z)))  # = nº de s ≤ z
+        out.append((i, (z - zs[i]) / (zs[i + 1] - zs[i]), e))
+    return out
+
+
 def _cover(zs: list[float], env: list[tuple[float, float]]) -> list[float]:
     """Alturas en las estaciones ``zs`` para que la poligonal quede ≥ ``env`` en toda la envolvente (mínimo
     ascenso repartido entre los dos extremos del tramo; converge porque solo sube)."""
     h = [max(e for z, e in env if abs(z - s) <= BIN_M / 2 + 1e-9) for s in zs]
+    segs = _segments(zs, env)
     for _ in range(400):
         moved = False
-        for z, e in env:
-            i = max(0, min(len(zs) - 2, sum(1 for s in zs[1:-1] if s <= z)))
-            t = (z - zs[i]) / (zs[i + 1] - zs[i])
+        for i, t, e in segs:
             p = h[i] * (1 - t) + h[i + 1] * t
             if p < e - 1e-9:
                 d = (e - p) / ((1 - t) ** 2 + t**2)
@@ -177,9 +188,7 @@ def _excess(zs, env_top, env_low):
         zs, env_low
     )  # env_low va con el signo cambiado: cubrir = quedar por debajo
     area = 0.0
-    for (z, e), (_, f) in zip(env_top, env_low):
-        i = max(0, min(len(zs) - 2, sum(1 for s in zs[1:-1] if s <= z)))
-        t = (z - zs[i]) / (zs[i + 1] - zs[i])
+    for (i, t, e), (_, f) in zip(_segments(zs, env_top), env_low):
         area += (top[i] * (1 - t) + top[i + 1] * t - e) + (
             (low[i] * (1 - t) + low[i + 1] * t) - f
         )

@@ -31,13 +31,14 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from src import lenient
 from src.extract.mass_geometry import compute_mass_geometry
 from src.extract.nodes import collect_nodes
 from src.extract.wheels import collect_wheels
 from src.jbeam import ResolvedConfig, parse_table
 from src.safe_paths import ensure_safe_output_path
 
-from .dae import DaeFile, bounds
+from .dae import DaeError, DaeFile, bounds
 from .flexbody import (
     Matrix4,
     Vec3,
@@ -156,11 +157,50 @@ def wheel_frame(inner: Vec3, outer: Vec3, center: Vec3, left: bool) -> Matrix4:
     )
 
 
+_IDENTITY16 = (1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0)
+
+
+def _with_node_matrix(m: Matrix4, node: tuple[float, ...] | None) -> Matrix4:
+    """Compone la matriz del flexbody con la del nodo del DAE (COLLADA: la geometría se
+    coloca con la matriz de su nodo; los coches de BeamNG oficiales suelen traer 0,001
+    para pasar de mm a m).
+
+    Solo en modo mejor esfuerzo: en las exportaciones de Automation ya validadas hay nodos
+    de accesorios interiores con matriz ≠ identidad (p. ej. ``eft_interior_prop``) que hoy se
+    ignoran; aplicarlas movería cosas que funcionan (pendiente de decidir con evidencia).
+    """
+    from src import lenient
+
+    if (
+        not lenient.enabled()
+        or node is None
+        or len(node) != 16
+        or all(abs(a - b) < 1e-12 for a, b in zip(node, _IDENTITY16))
+    ):
+        return m
+    n = [list(node[4 * i : 4 * i + 4]) for i in range(4)]
+    return tuple(  # type: ignore[return-value]
+        tuple(sum(m[i][k] * n[k][j] for k in range(4)) for j in range(4))
+        for i in range(4)
+    )
+
+
 def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
     """``daes``: ruta -> DaeFile ya leído (todos los del vehículo)."""
     geometry = compute_mass_geometry(resolved)
-    if len(geometry.axles) != 2:
-        raise MeshPlanError("se necesitan exactamente 2 ejes para nombrar las ruedas")
+    axles = list(geometry.axles)
+    if len(axles) != 2:
+        if not lenient.enabled() or len(axles) < 2:
+            raise MeshPlanError(
+                "se necesitan exactamente 2 ejes para nombrar las ruedas"
+            )
+        lenient.note(
+            "axles",
+            "mesh",
+            f"{len(axles)} ejes (AC modela 2)",
+            "se nombran solo las ruedas del eje delantero y del trasero extremos",
+        )
+        axles = [axles[0], axles[-1]]
     nodes = {n.id: n for n in collect_nodes(resolved)}
     wheels = {w.name: w for w in collect_wheels(resolved, list(nodes.values()))}
     summaries = {w.name: w for w in geometry.wheels}
@@ -168,14 +208,27 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
     issues: list[str] = []
 
     ac_name: dict[str, str] = {}
-    for axle in geometry.axles:
+    for axle in axles:
         for w in axle.wheels:
             side = summaries[w].side
             if side == "center":
-                raise MeshPlanError(f"rueda {w} en x = 0: lado indefinido")
-            ac_name[w] = ("L" if side == "left" else "R") + (
-                "F" if axle.index == 0 else "R"
-            )
+                if not lenient.enabled():
+                    raise MeshPlanError(f"rueda {w} en x = 0: lado indefinido")
+                lenient.note("wheel_side", "mesh", f"rueda {w} en x = 0", "se omite")
+                continue
+            name = ("L" if side == "left" else "R") + ("F" if axle is axles[0] else "R")
+            if name in ac_name.values():
+                if not lenient.enabled():
+                    ac_name[w] = name  # se detecta justo debajo, como siempre
+                    continue
+                lenient.note(
+                    "wheel_name",
+                    "mesh",
+                    f"rueda {w}: nombre AC {name} ya usado (ruedas gemelas)",
+                    "se omite (no se nombra como rueda de AC)",
+                )
+                continue
+            ac_name[w] = name
     if len(set(ac_name.values())) != len(ac_name):
         raise MeshPlanError(f"nombres AC de rueda repetidos: {ac_name}")
 
@@ -193,7 +246,15 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
     for path, dae in daes.items():
         for node_name in dae.nodes:
             if node_name in mesh_index:
-                raise MeshPlanError(f"malla '{node_name}' en dos DAE")
+                if not lenient.enabled():
+                    raise MeshPlanError(f"malla '{node_name}' en dos DAE")
+                lenient.note(
+                    "mesh_duplicate",
+                    "mesh",
+                    f"malla '{node_name}' en dos DAE",
+                    "se usa la primera",
+                )
+                continue
             mesh_index[node_name] = (path, dae)
 
     objects: list[PlanObject] = []
@@ -223,14 +284,29 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
         items.append((prop, m))
     for fb, m in items:
         if fb.mesh not in mesh_index:
-            raise MeshPlanError(
-                f"malla '{fb.mesh}' de '{fb.part}' no está en ningún DAE"
+            if not lenient.enabled():
+                raise MeshPlanError(
+                    f"malla '{fb.mesh}' de '{fb.part}' no está en ningún DAE"
+                )
+            lenient.note(
+                "mesh_missing",
+                fb.part,
+                f"malla '{fb.mesh}' no está en ningún DAE",
+                "el flexbody se omite",
             )
+            continue
         path, dae = mesh_index[fb.mesh]
         groups_of = getattr(fb, "groups", ())  # un prop no pertenece a ningún grupo
         if m is None:
             m = flexbody_matrix(fb, dae.unit_meter)
-        geom = dae.geometry_for_node(fb.mesh)
+            m = _with_node_matrix(m, dae.nodes[fb.mesh].matrix)
+        try:
+            geom = dae.geometry_for_node(fb.mesh)
+        except DaeError as exc:
+            if not lenient.enabled():
+                raise
+            lenient.note("mesh_missing", fb.part, str(exc), "el flexbody se omite")
+            continue
         pts = [apply(m, p) for p in geom.positions]
         lo, hi = bounds(pts)
         faces_box = None
@@ -252,7 +328,15 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
             )
         spinning = [w for w in ac_name if groups.get(w, set()) & set(groups_of)]
         if len(spinning) > 1:
-            raise MeshPlanError(f"'{fb.mesh}' ligada a varias ruedas: {spinning}")
+            if not lenient.enabled():
+                raise MeshPlanError(f"'{fb.mesh}' ligada a varias ruedas: {spinning}")
+            lenient.note(
+                "mesh_wheel",
+                fb.part,
+                f"'{fb.mesh}' ligada a varias ruedas: {spinning}",
+                f"se liga a {spinning[0]}",
+            )
+            spinning = spinning[:1]
         if spinning:
             parent = f"WHEEL_{ac_name[spinning[0]]}"
             reason = f"grupos {list(groups_of)} incluyen los de la rueda {spinning[0]}"
@@ -269,7 +353,16 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
                 parent = f"SUSP_{ac_name[inside[0]]}"
                 reason = f"no gira y cabe en la esfera del neumático de {inside[0]}"
             elif len(inside) > 1:
-                raise MeshPlanError(f"'{fb.mesh}' cabe en varias ruedas: {inside}")
+                if not lenient.enabled():
+                    raise MeshPlanError(f"'{fb.mesh}' cabe en varias ruedas: {inside}")
+                lenient.note(
+                    "mesh_wheel",
+                    fb.part,
+                    f"'{fb.mesh}' cabe en varias ruedas: {inside}",
+                    f"se liga a la suspensión de {inside[0]}",
+                )
+                parent = f"SUSP_{ac_name[inside[0]]}"
+                reason = "cabe en varias ruedas; se elige la primera"
             else:
                 parent, reason = None, "no gira ni pertenece a una sola rueda"
         base = fb.mesh if parent is None else f"{fb.mesh}_{parent.split('_')[1]}"
@@ -277,7 +370,17 @@ def build_plan(resolved: ResolvedConfig, daes: dict[str, DaeFile]) -> ScenePlan:
         suffix = "" if used[base] == 1 else f".{used[base]}"
         name = trim_name(base, len(suffix)) + suffix
         if name in final_names:
-            raise MeshPlanError(f"nombre de objeto repetido tras el recorte: '{name}'")
+            if not lenient.enabled():
+                raise MeshPlanError(
+                    f"nombre de objeto repetido tras el recorte: '{name}'"
+                )
+            n = 2
+            while f"{name[: NAME_BYTES_MAX - 6]}~{n}" in final_names:
+                n += 1
+            lenient.note(
+                "mesh_name", fb.part, f"nombre repetido '{name}'", f"se renombra ~{n}"
+            )
+            name = f"{name[: NAME_BYTES_MAX - 6]}~{n}"
         final_names.add(name)
         if name != base + suffix:
             issues.append(
@@ -351,7 +454,17 @@ def kunos_origin_offset(plan: ScenePlan) -> Vec3:
     hi = [max(o.bbox_beamng[1][i] for o in plan.objects) for i in range(3)]
     wheel_objects = [o for o in plan.objects if (o.parent or "").startswith("WHEEL_")]
     if not wheel_objects:
-        raise MeshPlanError("sin mallas de rueda: no se puede fijar el suelo")
+        from src import lenient
+
+        if not lenient.enabled():
+            raise MeshPlanError("sin mallas de rueda: no se puede fijar el suelo")
+        wheel_objects = list(plan.objects)
+        lenient.note(
+            "ground",
+            "mesh",
+            "sin mallas de rueda",
+            "el suelo es el punto más bajo de todo el modelo",
+        )
     ground = min(o.bbox_beamng[0][2] for o in wheel_objects)
     return (-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -ground)
 

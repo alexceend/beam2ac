@@ -237,12 +237,53 @@ def materials_json(vehicle_dir: Path, pc_path: Path) -> Path:
     p = vehicle_dir / f"{pc_path.stem}.materials.json"
     if p.is_file():
         return p
+    from src import lenient
+
+    if lenient.enabled():
+        # mejor esfuerzo: los coches actuales reparten los materiales entre varios
+        # .materials.json, materials.cs (formato antiguo/Automation 200409+) y common.zip
+        merged: dict = {}
+        files = sorted(vehicle_dir.rglob("*.materials.json")) + sorted(
+            vehicle_dir.rglob("materials.cs")
+        )
+        for f in files:
+            try:
+                data = (
+                    load_materials_file(f)
+                    if f.suffix == ".cs"
+                    else lax_json.load(f).value
+                )
+            except Exception:  # noqa: BLE001 - un archivo roto no impide los demás
+                continue
+            if isinstance(data, dict):
+                for k, v in data.items():
+                    merged.setdefault(k, v)
+        if merged:
+            import tempfile
+
+            out = (
+                Path(tempfile.mkdtemp(prefix="beam2ac_mat_")) / "merged.materials.json"
+            )
+            out.write_text(json.dumps(merged), encoding="utf-8")
+            lenient.note(
+                "materials_merge",
+                vehicle_dir.name,
+                f"{len(files)} archivos de materiales",
+                "se fusionan en uno (el primero gana en nombres repetidos)",
+            )
+            return out
     found = sorted(vehicle_dir.glob("*.materials.json"))
     if not found and (vehicle_dir / "materials.cs").is_file():
         return vehicle_dir / "materials.cs"
     if len(found) != 1:
         raise AssemblyError(f"no se sabe qué materials.json usar: {found}")
     return found[0]
+
+
+def load_materials_file(path: Path) -> dict:
+    from src.ac.kn5_materials import load_materials
+
+    return load_materials(path)
 
 
 def _copy(src: Path, dst: Path) -> Path:

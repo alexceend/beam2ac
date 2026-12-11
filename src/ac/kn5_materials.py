@@ -426,6 +426,18 @@ def _normal_map(stage: dict, vehicle_dir: Path) -> tuple[str, bytes]:
     return path.name, data
 
 
+def find_texture(root: Path, fname: str) -> Path | None:
+    """Textura por nombre en cualquier subcarpeta. BeamNG cita ``x.color.png`` y el
+    archivo real es ``x.color.DDS`` (o al revés): se prueba la misma base con
+    ``.dds``/``.png`` sin distinguir mayúsculas."""
+    stem = fname.rsplit(".", 1)[0].lower()
+    exts = {fname.rsplit(".", 1)[-1].lower(), "dds", "png"}
+    for p in root.rglob("*"):
+        if p.is_file() and p.suffix[1:].lower() in exts and p.stem.lower() == stem:
+            return p
+    return None
+
+
 def load_materials(path: Path) -> dict:
     """Materiales de BeamNG con la forma de ``<config>.materials.json``: el JSON tal
     cual o ``materials.cs`` del exportador 200409 (:mod:`src.extract.materials_cs`)."""
@@ -433,7 +445,29 @@ def load_materials(path: Path) -> dict:
         from src.extract.materials_cs import load
 
         return load(path).materials
-    return lax_json.load(path).value
+    return _legacy_aliases(lax_json.load(path).value)
+
+
+def _legacy_aliases(materials: dict) -> dict:
+    """Materiales PBR de BeamNG (``version`` 1.5, coches actuales): el color base va en
+    ``baseColorMap``/``colorMap`` y ``baseColorFactor`` en vez de ``diffuseMap`` y
+    ``diffuseColor``. Se añaden esos alias (sin tocar lo que ya exista) para que el resto
+    del módulo, escrito para el formato antiguo/Automation, los lea. Las exportaciones de
+    Automation no llevan estas claves: sin efecto en ellas."""
+    if not isinstance(materials, dict):
+        return materials
+    for mat in materials.values():
+        for st in (mat.get("Stages") or []) if isinstance(mat, dict) else []:
+            if not isinstance(st, dict):
+                continue
+            if "diffuseMap" not in st:
+                for k in ("baseColorMap", "colorMap"):
+                    if isinstance(st.get(k), str) and st[k]:
+                        st["diffuseMap"] = st[k]
+                        break
+            if "diffuseColor" not in st and isinstance(st.get("baseColorFactor"), list):
+                st["diffuseColor"] = st["baseColorFactor"]
+    return materials
 
 
 def material_key(
@@ -539,7 +573,22 @@ def diffuse_sources(
     for name in kn5_material_names:
         base = material_key(name, bm, dae_materials)
         if base is None:
-            raise Kn5FormatError(f"material sin equivalente en BeamNG: {name}")
+            from src import lenient
+
+            if not lenient.enabled():
+                raise Kn5FormatError(f"material sin equivalente en BeamNG: {name}")
+            lenient.note(
+                "material_missing",
+                name,
+                "material del DAE sin definición en los materials.json",
+                "se deja el material por defecto del KN5 (sin textura)",
+            )
+            out.append(
+                DiffuseSource(
+                    name, name, "sin_definicion", None, b"", "sin definición en BeamNG"
+                )
+            )
+            continue
         stages = bm[base].get("Stages") or [{}]
         st = stages[0]
         colour = list(st.get("diffuseColor", [1, 1, 1, 1]))[:3]
@@ -582,6 +631,11 @@ def diffuse_sources(
             "opacityFactor", (st.get("diffuseColor") or [1, 1, 1, 1])[3:4] or [1]
         )
         a_src = a_src if isinstance(a_src, (int, float)) else a_src[0]
+        if translucent:
+            from src import lenient as _len
+
+            if _len.enabled():  # cristal tintado, no invisible (BeamNG: alfa ~0,1)
+                a_src = max(float(a_src), 0.35)
         alpha8 = to_byte(a_src) if translucent else 255
         if str(st.get("diffuseMap", "")) in NEUTRAL_COMMON_TEXTURES:
             st = {k: v for k, v in st.items() if k != "diffuseMap"}
@@ -611,13 +665,32 @@ def diffuse_sources(
             fname = str(st["diffuseMap"]).replace(chr(92), "/").split("/")[-1]
             path = vehicle_dir / fname
             if not path.is_file():
+                from src import lenient as _len
+
+                if (
+                    _len.enabled()
+                ):  # mejor esfuerzo: la textura puede estar en otra carpeta
+                    hit = find_texture(Path(vehicle_dir), fname)
+                    if hit is not None:
+                        path, fname = hit, hit.name
+            if not path.is_file():
                 # textura virtual de BeamNG (``<base>_lerpto_0xAARRGGBB_<%>.dds``: la genera el
                 # juego): un material sin ese fichero no debe tirar TODAS las texturas. Cualquier
                 # otro fichero ausente sigue siendo error (no se degrada en silencio).
                 m = re.search(r"_lerpto_0x([0-9a-fA-F]{8})_(\d+)\.dds$", fname)
-                if not m:
+                from src import lenient as _len
+
+                if not m and not _len.enabled():
                     raise Kn5FormatError(f"{name}: falta {path}")
-                if int(m[2]) == 100:  # 100 %: el color destino, sin depender de la base
+                if (
+                    m is None
+                ):  # mejor esfuerzo: textura ausente, color plano del material
+                    rgb = tuple(to_byte(c) for c in colour)
+                    why = f"textura {fname} ausente: color plano del material"
+                    _len.note("texture_missing", name, f"falta {fname}", "color plano")
+                elif (
+                    int(m[2]) == 100
+                ):  # 100 %: el color destino, sin depender de la base
                     argb = int(m[1], 16)
                     rgb = ((argb >> 16) & 255, (argb >> 8) & 255, argb & 255)
                     why = (
@@ -641,7 +714,10 @@ def diffuse_sources(
                 continue
             data = path.read_bytes()
             if data[:4] != b"DDS ":
-                raise Kn5FormatError(f"{name}: {fname} no es DDS")
+                from src import lenient as _len
+
+                if not (_len.enabled() and data[1:4] == b"PNG"):
+                    raise Kn5FormatError(f"{name}: {fname} no es DDS")
             note = (
                 ""
                 if all(abs(c - 1) < 1e-6 for c in colour)

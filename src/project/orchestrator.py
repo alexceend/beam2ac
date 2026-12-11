@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from src import lenient
 from src.safe_paths import PROJECT_ROOT, ensure_safe_output_path
 
 from .manifest import (
@@ -185,6 +186,10 @@ def run_project(
             project.allow_unverified_scripts
         ):  # solo si se pide: no cambia las demás claves
             inputs["options"]["allow_unverified_scripts"] = True
+        if (
+            project.best_effort
+        ):  # claves aparte: nunca se mezcla con resultados estrictos
+            inputs["options"]["best_effort"] = True
         if stage.uses_rules:
             if rules_fp is None:
                 rules_fp = rules_fingerprint(project, fp)
@@ -245,7 +250,15 @@ def run_project(
             "started": _dt.datetime.now().isoformat(timespec="seconds"),
         }
         try:
-            summary = stage.run(ctx, tmp)
+            with lenient.session(project.best_effort) as approx:
+                try:
+                    summary = stage.run(ctx, tmp)
+                finally:
+                    if approx:
+                        ensure_safe_output_path(tmp / "approximations.json").write_text(
+                            json.dumps(approx, indent=1, ensure_ascii=False) + "\n",
+                            encoding="utf-8",
+                        )
             status, error = "ok", None
         except Exception as exc:  # se registra y se conserva, nunca se oculta
             tb = traceback.extract_tb(exc.__traceback__)[-1]

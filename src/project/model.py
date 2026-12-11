@@ -32,6 +32,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from src import lenient
 from src.safe_paths import ensure_safe_output_path
 
 # extensiones que el modelo o las texturas necesitan; el resto del zip no se extrae
@@ -183,15 +184,22 @@ def extract_vehicle(
     return root
 
 
-def remap_plan_paths(plan: Any, old_prefix: str, new_root: Path) -> Any:
-    """Sustituye las rutas ``zip!/vehicles/<id>/...`` del plan por las extraídas."""
+def remap_plan_paths(
+    plan: Any,
+    old_prefix: str,
+    new_root: Path,
+    extra: tuple[tuple[str, Path], ...] = (),
+) -> Any:
+    """Sustituye las rutas ``zip!/vehicles/<id>/...`` del plan por las extraídas.
+    ``extra``: otros pares (prefijo, carpeta), p. ej. los DAE de ``common.zip``."""
     from dataclasses import replace
 
     def fix(p: str) -> str:
-        if not p.startswith(old_prefix):
-            raise ModelError(f"malla fuera del vehículo: {p}")
-        rel = PurePosixPath(p[len(old_prefix) :].replace("\\", "/"))
-        return str(new_root.joinpath(*rel.parts))
+        for prefix, root in ((old_prefix, new_root), *extra):
+            if p.startswith(prefix):
+                rel = PurePosixPath(p[len(prefix) :].replace("\\", "/"))
+                return str(root.joinpath(*rel.parts))
+        raise ModelError(f"malla fuera del vehículo: {p}")
 
     return replace(
         plan,
@@ -225,6 +233,89 @@ def read_vehicle_paints(source: Any, vehicle_dir: Path, pc_path: Path) -> Any:
         config_info_name=f"info_{source.variant}.json",
         pc_name=pc_path.name,
     )
+
+
+def _stock_zip(vehicle_id: str) -> Path | None:
+    try:
+        from src.steam_paths import find_game
+
+        root = find_game("BeamNG.drive")
+        return root / "content" / "vehicles" / f"{vehicle_id}.zip" if root else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _fetch_missing_textures(vehicle_dir: Path, mj: Path, zips: list[Path]) -> None:
+    """Mejor esfuerzo: las texturas que los materiales citan y no están en el coche
+    (viven en el coche base de BeamNG o en common.zip) se extraen por nombre a
+    ``vehicle_dir/_textures`` (solo lectura de los zips; el conversor busca por nombre).
+    """
+    from src.ac.kn5_materials import load_materials
+
+    try:
+        bm = load_materials(mj)
+    except Exception:  # noqa: BLE001
+        return
+    wanted: set[str] = set()
+    for m in bm.values():
+        for st in (m.get("Stages") or []) if isinstance(m, dict) else []:
+            for v in st.values() if isinstance(st, dict) else []:
+                if isinstance(v, str) and v.lower().endswith((".dds", ".png")):
+                    wanted.add(PurePosixPath(v.replace("\\", "/")).stem.lower())
+    have = {p.stem.lower() for p in vehicle_dir.rglob("*") if p.is_file()}
+    missing = {w for w in wanted if w not in have and w != "null"}
+    got = 0
+    for z in zips:
+        if not missing:
+            break
+        with zipfile.ZipFile(z) as zf:
+            index: dict[str, str] = {}
+            for n in zf.namelist():
+                if n.lower().endswith((".dds", ".png")):
+                    index.setdefault(PurePosixPath(n).stem.lower(), n)
+            for w in sorted(missing & index.keys()):
+                if zf.getinfo(index[w]).file_size > 128 * 1024 * 1024:
+                    continue
+                tgt = vehicle_dir / "_textures" / PurePosixPath(index[w]).name
+                tgt.parent.mkdir(exist_ok=True)
+                tgt.write_bytes(zf.read(index[w]))
+                missing.discard(w)
+                got += 1
+    lenient.note(
+        "textures_fetched",
+        "model",
+        f"{got} texturas del coche base/common.zip; {len(missing)} no encontradas",
+        "se extraen por nombre; las que faltan quedan en color plano",
+    )
+
+
+def _diffuse_sources_tolerant(fn: Any, names: list[str], *args: Any, **kw: Any):
+    """Igual que ``diffuse_sources``; en modo mejor esfuerzo un material que falla se
+    deja sin textura (con aviso) en vez de dejar todo el coche sin texturas."""
+    if lenient.enabled():
+        kw.setdefault("translucent_glass", True)  # cristales tintados, no opacos
+    try:
+        return fn(names, *args, **kw)
+    except Exception:
+        if not lenient.enabled():
+            raise
+    out: list[Any] = []
+    for n in names:
+        try:
+            out += fn([n], *args, **kw)
+        except Exception as exc:  # noqa: BLE001 - cada material por separado
+            lenient.note(
+                "material_failed",
+                n,
+                f"{type(exc).__name__}: {exc}",
+                "se deja el material por defecto del KN5 (sin textura)",
+            )
+            from src.ac.kn5_materials import DiffuseSource
+
+            out.append(
+                DiffuseSource(n, n, "sin_definicion", None, b"", "falló su lectura")
+            )
+    return out
 
 
 def build_model(
@@ -281,9 +372,57 @@ def build_model(
         else:
             zp = Path(s.path)
             prefix = vehicle_dirs_in_zip(zp)[0]
-            plan = plan_for_zip(zp, Path(s.common_zip) if s.common_zip else None, s.pc)
+            common = Path(s.common_zip) if s.common_zip else None
+            # mejor esfuerzo: mallas de common.zip (ruedas, motores...) también cuentan
+            plan = plan_for_zip(
+                zp, common, s.pc, include_common_daes=bool(common and lenient.enabled())
+            )
             vehicle_dir = extract_vehicle(zp, prefix, Path(tmp))
-            plan = remap_plan_paths(plan, f"{zp}!/{prefix}", vehicle_dir)
+            extra: tuple[tuple[str, Path], ...] = ()
+            if common and lenient.enabled():
+                cprefix = f"{common}!/"
+                used = sorted(
+                    {o.dae for o in plan.objects if o.dae.startswith(cprefix)}
+                )
+                croot = Path(tmp) / "common_daes"
+                extra = ((cprefix, croot),)  # también las claves de unit_meter sin usar
+                if used:
+                    with zipfile.ZipFile(common) as zc:
+                        for member in used:
+                            rel = PurePosixPath(member[len(cprefix) :])
+                            if ".." in rel.parts:
+                                continue
+                            tgt = croot.joinpath(*rel.parts)
+                            tgt.parent.mkdir(parents=True, exist_ok=True)
+                            tgt.write_bytes(zc.read(str(rel)))
+                    lenient.note(
+                        "common_meshes",
+                        "model",
+                        f"{len(used)} DAE de common.zip",
+                        "se leen de common.zip (sus texturas/materiales pueden faltar)",
+                    )
+            plan = remap_plan_paths(plan, f"{zp}!/{prefix}", vehicle_dir, extra)
+            if common and lenient.enabled():
+                # materiales de common.zip (los coches actuales los reparten entre ambos)
+                n_common = 0
+                with zipfile.ZipFile(common) as zc:
+                    for name in zc.namelist():
+                        if name.endswith(".materials.json") and ".." not in name:
+                            tgt = (
+                                vehicle_dir
+                                / "_common_materials"
+                                / f"{n_common:04d}_{PurePosixPath(name).name}"
+                            )
+                            if not tgt.exists():
+                                tgt.parent.mkdir(exist_ok=True)
+                                tgt.write_bytes(zc.read(name))
+                                n_common += 1
+                lenient.note(
+                    "common_materials",
+                    "model",
+                    f"{n_common} materials.json de common.zip",
+                    "se suman a los del coche",
+                )
             pc_path = vehicle_dir / f"{source.variant}.pc"
         offset = kunos_origin_offset(plan)
         offset_ac = beamng_to_ac(offset)
@@ -380,7 +519,25 @@ def build_model(
                     light_mats = set(lens_funcs)
                 except LightsError:
                     lens_funcs, light_mats = {}, set()
-                sources = diffuse_sources(
+                if lenient.enabled():
+                    _fetch_missing_textures(
+                        vehicle_dir,
+                        mj,
+                        [
+                            z
+                            for z in (
+                                _stock_zip(source.vehicle_id),
+                                (
+                                    Path(s.common_zip)
+                                    if s.kind == "zip" and s.common_zip
+                                    else None
+                                ),
+                            )
+                            if z is not None and z.is_file()
+                        ],
+                    )
+                sources = _diffuse_sources_tolerant(
+                    diffuse_sources,
                     names,
                     mj,
                     vehicle_dir,

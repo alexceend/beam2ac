@@ -66,9 +66,7 @@ class TestDae(TmpDir):
 
     def test_errors(self):
         cases = {
-            "transformación no soportada": dict(
-                node_extra="<translate>1 2 3</translate>"
-            ),
+            "<translate> mal formado": dict(node_extra="<translate>1 2</translate>"),
         }
         for name, kwargs in cases.items():
             with self.subTest(name), self.assertRaises(DaeError):
@@ -106,7 +104,6 @@ class TestFlexbodyTransform(unittest.TestCase):
         (f,) = collect_flexbodies(resolve_parts(parts))
         self.assertEqual((f.groups, f.pos), (("CarBody",), (0, 0, 0.5)))
         bad = {
-            "sin rot": [FB_HEADER, ["m", [], [], {"pos": {"x": 0, "y": 0, "z": 0}}]],
             "espejo": [FB_HEADER, fb("m", [], scale=(-1, 1, 1))],
         }
         for name, section in bad.items():

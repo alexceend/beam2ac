@@ -58,6 +58,12 @@ def main(argv: list[str] | None = None) -> int:
         help="carpeta data/ de referencia (solo lectura) para comparar los INI "
         "resueltos",
     )
+    n.add_argument(
+        "--best-effort",
+        action="store_true",
+        help="modo mejor esfuerzo: coches fuera de las versiones conocidas con valores "
+        "de reserva y avisos (el paquete se marca «aproximado», nunca «completo»)",
+    )
     r = sub.add_parser("run", help="ejecuta las etapas (con caché)")
     r.add_argument("project", type=Path)
     r.add_argument("--stage", action="append", help="solo esta etapa (y sus previas)")
@@ -151,6 +157,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "new":
             if bool(args.vehicle_dir) == bool(args.vehicle_zip):
                 ap.error("indica --vehicle-dir o --vehicle-zip")
+            if args.best_effort and args.vehicle_zip:
+                from .prepare_source import prepare
+
+                derived, notes = prepare(args.vehicle_zip, Path(args.out).name)
+                args.vehicle_zip = derived
+                args.notes = (args.notes + " | " if args.notes else "") + " ; ".join(
+                    notes
+                )
+                for n in notes:
+                    print(f"preparación (mejor esfuerzo): {n}")
+            if args.best_effort and args.vehicle_zip and not args.pc:
+                from .pcpick import best_config
+
+                try:
+                    args.pc, why = best_config(args.vehicle_zip, args.common_zip)
+                    print(f"configuración elegida (mejor esfuerzo): {args.pc} ({why})")
+                except Exception as exc:  # noqa: BLE001 - se decide con el error normal
+                    print(f"no se pudo elegir configuración: {exc}")
             spec = (
                 SourceSpec("dir", str(args.vehicle_dir), args.pc)
                 if args.vehicle_dir
@@ -167,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.driver_mass,
                 args.notes,
                 reference_data=args.reference_data,
+                best_effort=args.best_effort,
             )
             print(f"proyecto creado: {proj.root}")
             return 0
@@ -243,6 +268,10 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print(f"intento: {res.dir}")
             print(f"veredicto: {res.verdict}")
+            from .export import BEST_EFFORT_DISCLAIMER, VERDICT_APPROX
+
+            if res.verdict == VERDICT_APPROX:
+                print(f"AVISO (mejor esfuerzo): {BEST_EFFORT_DISCLAIMER}")
             print(f"errores: {len(res.errors)}; advertencias: {len(res.warnings)}")
             for issue in res.errors[:30]:
                 print(f"  ERROR {issue.code} {issue.target} {issue.detail}")

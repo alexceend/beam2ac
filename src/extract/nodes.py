@@ -47,9 +47,13 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from src import lenient
 from src.jbeam import ResolvedConfig, evaluate, parse_table
 
 Vec3 = tuple[float, float, float]
+
+
+DEFAULT_NODE_WEIGHT = 25.0  # supuesto (modo mejor esfuerzo), no verificado
 
 
 class UnsupportedGeometry(ValueError):
@@ -159,18 +163,38 @@ def collect_nodes(
         data = active.part.data
         scale = evaluate(data.get("scalenodeWeight", 1), variables)
         if scale != 1:
-            raise UnsupportedGeometry(
-                f"'{active.name}': scalenodeWeight = {scale!r} "
-                "(semántica no verificada)"
+            if not lenient.enabled() or not isinstance(scale, (int, float)):
+                raise UnsupportedGeometry(
+                    f"'{active.name}': scalenodeWeight = {scale!r} "
+                    "(semántica no verificada)"
+                )
+            lenient.note(
+                "scalenodeWeight",
+                active.name,
+                f"scalenodeWeight = {scale}: semántica no verificada",
+                "se multiplica nodeWeight de la pieza por ese factor",
             )
+        else:
+            scale = 1
         move = active.slot_options.get("nodeMove")
-        if move and any(_offset_vector(move, variables, f"{active.name}.nodeMove")):
+        move_v = (
+            _offset_vector(move, variables, f"{active.name}.nodeMove") if move else None
+        )
+        if move_v and any(move_v) and not lenient.enabled():
             raise UnsupportedGeometry(
                 f"'{active.name}': nodeMove distinto de 0 (semántica no verificada)"
             )
         offset = _offset_vector(
             active.node_offset, variables, f"{active.name}.nodeOffset"
         )
+        if move_v and any(move_v):
+            lenient.note(
+                "nodeMove",
+                active.name,
+                f"nodeMove = {move_v}: semántica no verificada",
+                "se suma al desplazamiento de los nodos de la pieza (como nodeOffset)",
+            )
+            offset = tuple(a + b for a, b in zip(offset, move_v))
         for row in parse_table(data.get("nodes", [])).rows:
             node_id = row.get("id")
             where = f"'{active.name}' nodo {node_id!r}"
@@ -178,14 +202,25 @@ def collect_nodes(
                 raise UnsupportedGeometry(f"{where}: id no válido")
             props = row.properties
             if "nodeWeight" not in props:
-                raise UnsupportedGeometry(f"{where}: sin nodeWeight")
+                if not lenient.enabled():
+                    raise UnsupportedGeometry(f"{where}: sin nodeWeight")
+                props = {**props, "nodeWeight": DEFAULT_NODE_WEIGHT}
+                lenient.note(
+                    "nodeWeight",
+                    active.name,
+                    f"nodo {node_id!r} sin nodeWeight",
+                    f"{DEFAULT_NODE_WEIGHT} kg (valor por defecto supuesto de BeamNG)",
+                )
             raw = tuple(
                 _number(evaluate(row.get(c), variables), f"{where}.{c}")
                 for c in ("posX", "posY", "posZ")
             )
-            mass = _number(evaluate(props["nodeWeight"], variables), where)
+            mass = _number(evaluate(props["nodeWeight"], variables), where) * scale
             if mass < 0:
-                raise UnsupportedGeometry(f"{where}: nodeWeight negativo {mass}")
+                if not lenient.enabled():
+                    raise UnsupportedGeometry(f"{where}: nodeWeight negativo {mass}")
+                lenient.note("nodeWeight", active.name, f"{node_id!r}: {mass} kg", "0")
+                mass = 0.0
             node = Node(
                 id=node_id,
                 pos=apply_node_offset(raw, offset, where),  # type: ignore[arg-type]

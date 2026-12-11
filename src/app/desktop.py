@@ -328,6 +328,10 @@ def make_desktop_handler(ws: Workspace, lock: threading.Lock):
                     return self._json(
                         200, ws.set_driver_mass(body.get("project", ""), body)
                     )
+                if p == "/api/best_effort":
+                    return self._json(
+                        200, ws.set_best_effort(body.get("project", ""), body)
+                    )
                 if p == "/api/unverified":
                     return self._json(
                         200, ws.set_unverified(body.get("project", ""), body)

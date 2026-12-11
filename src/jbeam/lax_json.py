@@ -55,6 +55,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from src import lenient
+
 # Tipos de tolerancia registrados.
 COMMENT = "comment"
 MISSING_COMMA = "missing_comma"
@@ -204,6 +206,11 @@ class _Lexer:
                 ):
                     self._advance()
                 word = text[start : self.pos]
+                if word not in _LITERALS and lenient.enabled():
+                    # mejor esfuerzo: palabra suelta = texto
+                    self.notes.append(Leniency("bare_word", line, col, word))
+                    out.append(_Token("string", word, line, col, word))
+                    continue
                 if word not in _LITERALS:
                     raise self._error(
                         f"identificador no válido '{word}' "
@@ -234,7 +241,12 @@ class _Lexer:
                 self._advance()
                 break
             if ch == "\n":
-                raise self._error("salto de línea dentro de una cadena", line, col)
+                if not lenient.enabled():
+                    raise self._error("salto de línea dentro de una cadena", line, col)
+                # mejor esfuerzo: BeamNG (lector JSON de Lua) lo acepta; se conserva
+                self.notes.append(Leniency("newline_in_string", line, col))
+                self._advance()
+                continue
             if ch == "\\":
                 parts.append(text[start : self.pos])
                 if self.pos + 1 >= len(text):
@@ -366,6 +378,10 @@ class _Parser:
                 break
             self.i += 1
         extra = self._peek()
+        if extra is not None and lenient.enabled():
+            # mejor esfuerzo: se descarta lo que sobra tras el valor raíz
+            self.notes.append(Leniency("trailing_content", extra.line, extra.column))
+            return value
         if extra is not None:
             raise self._error_at(
                 extra, f"contenido después del valor raíz: {extra.text!r}"
@@ -491,9 +507,84 @@ class _Parser:
 def loads(text: str, source: str = "") -> LaxDocument:
     """Lee texto JSON laxo. Lanza JBeamSyntaxError si no es válido."""
     notes: list[Leniency] = []
-    tokens = _Lexer(text, source, notes).tokens()
-    value = _Parser(tokens, source, notes).parse_document()
+    try:
+        tokens = _Lexer(text, source, notes).tokens()
+        value = _Parser(tokens, source, notes).parse_document()
+    except JBeamSyntaxError:
+        if not lenient.enabled():
+            raise
+        # mejor esfuerzo: .pc antiguos escritos como tabla de Lua ({a="b", ["c"]="d"})
+        lua = _lua_table(text)
+        if lua is _NO_LUA:
+            raise
+        lenient.note(
+            "lua_table", source, "archivo en sintaxis de tabla de Lua", "leído"
+        )
+        return LaxDocument(value=lua, source=source, leniencies=notes)
     return LaxDocument(value=value, source=source, leniencies=notes)
+
+
+_NO_LUA = object()
+_LUA_TOKEN = re.compile(
+    r"""\s*(?:(?P<str>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(?P<num>-?\d+\.?\d*(?:[eE][-+]?\d+)?)"""
+    r"""|(?P<name>[A-Za-z_]\w*)|(?P<sym>[{}\[\]=,;]))"""
+)
+
+
+def _lua_table(text: str) -> Any:
+    """Lee una tabla de Lua (solo literales); ``_NO_LUA`` si no lo es."""
+    toks: list[tuple[str, str]] = []
+    pos = 0
+    text = text.strip()
+    while pos < len(text):
+        m = _LUA_TOKEN.match(text, pos)
+        if not m or m.end() == pos:
+            return _NO_LUA
+        pos = m.end()
+        kind = m.lastgroup or ""
+        toks.append((kind, m.group(kind)))
+    i = 0
+
+    def value() -> Any:
+        nonlocal i
+        kind, val = toks[i]
+        i += 1
+        if kind == "str":
+            return (
+                bytes(val[1:-1], "utf8").decode("unicode_escape")
+                if "\\" in val
+                else val[1:-1]
+            )
+        if kind == "num":
+            return float(val) if any(c in val for c in ".eE") else int(val)
+        if kind == "name" and val in ("true", "false", "nil"):
+            return {"true": True, "false": False, "nil": None}[val]
+        if (kind, val) == ("sym", "{"):
+            items: list[Any] = []
+            keyed: dict[Any, Any] = {}
+            while toks[i] != ("sym", "}"):
+                if toks[i] == ("sym", "["):
+                    i += 1
+                    k = value()
+                    i += 2  # ']' '='
+                    keyed[k] = value()
+                elif toks[i][0] == "name" and toks[i + 1] == ("sym", "="):
+                    k = toks[i][1]
+                    i += 2
+                    keyed[k] = value()
+                else:
+                    items.append(value())
+                if toks[i] in (("sym", ","), ("sym", ";")):
+                    i += 1
+            i += 1
+            return keyed if keyed and not items else (items if not keyed else {**keyed})
+        raise ValueError(val)
+
+    try:
+        out = value()
+    except (IndexError, ValueError):
+        return _NO_LUA
+    return out if i == len(toks) else _NO_LUA
 
 
 def load(path: str | Path) -> LaxDocument:

@@ -29,8 +29,11 @@ Lo que este módulo NO hace (documentado en ``docs/research/jbeam_lector.md``):
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
+
+from src import lenient
 
 from .config import PcConfig
 from .parts import Part, PartIndex
@@ -124,6 +127,24 @@ def _find_root(index: PartIndex, pc: PcConfig) -> tuple[Part, str]:
     if not mains:
         raise ResolveError("no hay ninguna pieza con slotType 'main'")
     names = ", ".join(sorted(p.name for p in mains))
+    from src import lenient
+
+    if lenient.enabled():
+        # mejor esfuerzo: la que tiene más ranuras (la raíz del coche, no un accesorio)
+        pick = max(
+            mains,
+            key=lambda p: (
+                len(p.data.get("slots2", [])) + len(p.data.get("slots", [])),
+                p.name,
+            ),
+        )
+        lenient.note(
+            "main_part",
+            pick.name,
+            f"varias piezas 'main': {names}",
+            f"se elige {pick.name}",
+        )
+        return pick, "root"
     raise ResolveError(f"varias piezas 'main' y el .pc no elige ninguna: {names}")
 
 
@@ -154,72 +175,97 @@ def resolve(index: PartIndex, pc: PcConfig) -> ResolvedConfig:
                 part, slot_type, parent, depth, chosen_by, options, offset, offset_from
             )
         )
-        if "slots2" in part.data:
-            result.warnings.append(
-                f"'{part.name}' usa 'slots2' (formato no soportado, sin muestra); "
-                "se ignora"
-            )
-        slots = part.data.get("slots")
-        if slots is not None:
+        # slots (formato antiguo, clave = tipo) y slots2 (clave = nombre del slot,
+        # tipos admitidos en allowTypes); BeamNG actual y casi todos los mods usan slots2
+        for key in ("slots", "slots2"):
+            slots = part.data.get(key)
+            if slots is None:
+                continue
+            v2 = key == "slots2"
             try:
                 table = parse_table(slots)
             except TableFormatError as exc:
-                result.warnings.append(f"'{part.name}'.slots ilegible: {exc}")
-                table = None
-            if table is not None:
-                if table.header[:3] != SLOTS_HEADER:
-                    result.warnings.append(
-                        f"'{part.name}'.slots con cabecera inesperada {table.header}"
-                    )
-                for issue in table.issues:
-                    result.warnings.append(f"'{part.name}'.slots {issue}")
-                for row in table.rows:
+                result.warnings.append(f"'{part.name}'.{key} ilegible: {exc}")
+                continue
+            if not v2 and table.header[:3] != SLOTS_HEADER:
+                result.warnings.append(
+                    f"'{part.name}'.slots con cabecera inesperada {table.header}"
+                )
+            for issue in table.issues:
+                result.warnings.append(f"'{part.name}'.{key} {issue}")
+            for row in table.rows:
+                if v2:
+                    child_type = row.get("name")
+                    allowed = row.get("allowTypes") or []
+                    allowed = [allowed] if isinstance(allowed, str) else list(allowed)
+                else:
                     child_type = row.get("type")
-                    if not isinstance(child_type, str) or not child_type:
-                        result.warnings.append(f"'{part.name}': slot sin 'type' válido")
-                        continue
-                    if child_type in pc.parts:
-                        child_name, child_by = pc.parts[child_type], "pc"
-                        used_pc_keys.add(child_type)
-                    else:
-                        child_name, child_by = row.get("default", ""), "default"
-                    if not child_name:
-                        continue  # slot vacío
-                    child_opts = dict(row.inline)
-                    if "nodeOffset" in child_opts:
-                        c_off = child_opts["nodeOffset"]
-                        c_from = f"{part.name}/{child_type}"
-                    else:
-                        c_off, c_from = offset, offset_from
-                    child = index.get(child_name)
-                    if child is None:
-                        result.missing.append(
-                            MissingPart(
-                                child_type, child_name, part.name, child_by, "no existe"
-                            )
-                        )
-                        continue
-                    if child.slot_type != child_type:
-                        result.missing.append(
-                            MissingPart(
-                                child_type,
-                                child_name,
-                                part.name,
-                                child_by,
-                                f"slotType de la pieza es {child.slot_type!r}",
-                            )
-                        )
-                        continue
-                    visit(
-                        child,
-                        child_type,
-                        part.name,
-                        depth + 1,
-                        child_by,
-                        child_opts,
-                        c_off,
-                        c_from,
+                    allowed = [child_type]
+                if not isinstance(child_type, str) or not child_type:
+                    result.warnings.append(
+                        f"'{part.name}': slot sin nombre/tipo válido"
                     )
+                    continue
+                if child_type in pc.parts:
+                    child_name, child_by = pc.parts[child_type], "pc"
+                    used_pc_keys.add(child_type)
+                else:
+                    child_name, child_by = row.get("default", ""), "default"
+                if (
+                    not child_name
+                    and lenient.enabled()
+                    and re.search(r"wheel|tire|tyre|hub", child_type, re.I)
+                ):
+                    # mejor esfuerzo: una rueda sin elegir impide montar el coche; se toma
+                    # la primera pieza compatible del índice (orden alfabético)
+                    cands = sorted(
+                        p.name for t in allowed for p in index.by_slot_type(t)
+                    )
+                    if cands:
+                        child_name, child_by = cands[0], "default"
+                        lenient.note(
+                            "slot_filled",
+                            part.name,
+                            f"ranura '{child_type}' vacía",
+                            f"se monta '{child_name}' (primera compatible)",
+                        )
+                if not child_name:
+                    continue  # slot vacío
+                child_opts = dict(row.inline)
+                if "nodeOffset" in child_opts:
+                    c_off = child_opts["nodeOffset"]
+                    c_from = f"{part.name}/{child_type}"
+                else:
+                    c_off, c_from = offset, offset_from
+                child = index.get(child_name)
+                if child is None:
+                    result.missing.append(
+                        MissingPart(
+                            child_type, child_name, part.name, child_by, "no existe"
+                        )
+                    )
+                    continue
+                if child.slot_type not in allowed:
+                    result.missing.append(
+                        MissingPart(
+                            child_type,
+                            child_name,
+                            part.name,
+                            child_by,
+                            f"slotType de la pieza es {child.slot_type!r}",
+                        )
+                    )
+                    continue
+                visit(
+                    child,
+                    child.slot_type if v2 else child_type,
+                    part.name,
+                    depth + 1,
+                    child_by,
+                    child_opts,
+                    c_off,
+                    c_from,
+                )
         visiting.discard(part.name)
 
     visit(root, "main", None, 0, how, {}, None, None)

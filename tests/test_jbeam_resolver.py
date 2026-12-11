@@ -63,8 +63,12 @@ PARTS = """{
 },
 "new_style": {
     "slotType": "new",
-    "slots2": [["name", "allowTypes", "denyTypes", "default", "description"]]
-}
+    "slots2": [["name", "allowTypes", "denyTypes", "default", "description"],
+        ["wheel_slot", ["wheel_t", "alt_t"], [], "wheel_a", "Wheel"]]
+},
+"wheel_a": {"slotType": "wheel_t"},
+"wheel_b": {"slotType": "alt_t"},
+"wheel_bad": {"slotType": "other"}
 }"""
 
 
@@ -92,7 +96,7 @@ class ResolverFixture(unittest.TestCase):
 class TestIndex(ResolverFixture):
     def test_parts_from_all_files(self):
         self.assertEqual(len(self.index.files), 2)
-        self.assertEqual(len(self.index.parts), 9)
+        self.assertEqual(len(self.index.parts), 12)
         self.assertEqual(self.index["susp_f"].file.name, "parts.jbeam")
         self.assertEqual(self.index.file_errors, {})
 
@@ -167,9 +171,16 @@ class TestResolve(ResolverFixture):
         self.assertEqual(r.active_names, ["loop"])
         self.assertTrue(any("otra vez" in w for w in r.warnings))
 
-    def test_slots2_is_reported_as_unsupported(self):
+    def test_slots2_default_pc_by_slot_name_and_allowtypes(self):
         r = resolve(self.index, self.pc({"main": "new_style"}))
-        self.assertTrue(any("slots2" in w for w in r.warnings))
+        self.assertEqual(r.active_names, ["new_style", "wheel_a"])
+        r = resolve(self.index, self.pc({"main": "new_style", "wheel_slot": "wheel_b"}))
+        self.assertEqual(r.active_names, ["new_style", "wheel_b"])
+        r = resolve(
+            self.index, self.pc({"main": "new_style", "wheel_slot": "wheel_bad"})
+        )
+        self.assertEqual(r.active_names, ["new_style"])
+        self.assertTrue(r.missing)
 
     def test_root_errors(self):
         with self.assertRaises(ResolveError):

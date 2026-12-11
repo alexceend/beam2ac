@@ -28,6 +28,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from src import lenient
 from src.extract.nodes import UnsupportedGeometry
 from src.jbeam import (
     ExpressionError,
@@ -51,14 +52,22 @@ class Flexbody:
     scale: Vec3
 
 
-def _vec(raw: Any, variables, what: str) -> Vec3:
+def _vec(raw: Any, variables, what: str, default: float = 0.0) -> Vec3:
     if not isinstance(raw, dict) or set(raw) - {"x", "y", "z"} or len(raw) != 3:
         raise UnsupportedGeometry(f"{what}: se esperaba {{x, y, z}}, no {raw!r}")
     out = []
     for axis in "xyz":
         value = evaluate(raw[axis], variables)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise UnsupportedGeometry(f"{what}.{axis} no numérico: {value!r}")
+            if not lenient.enabled():
+                raise UnsupportedGeometry(f"{what}.{axis} no numérico: {value!r}")
+            lenient.note(
+                "flexbody_value",
+                what,
+                f"{axis} no numérico: {value!r}",
+                f"se usa {default} (valor neutro)",
+            )
+            value = default
         out.append(float(value))
     return tuple(out)  # type: ignore[return-value]
 
@@ -75,11 +84,23 @@ def collect_flexbodies(resolved: ResolvedConfig) -> list[Flexbody]:
             continue
         offset = active.node_offset or {}
         move = active.slot_options.get("nodeMove") or {}
+        shift = [0.0, 0.0, 0.0]
         for raw in (offset, move):
-            if any(evaluate(v, variables) not in (0, 0.0, None) for v in raw.values()):
-                raise UnsupportedGeometry(
-                    f"'{active.name}': flexbodies bajo nodeOffset/nodeMove ≠ 0 "
-                    "(no verificado si se aplica a la malla)"
+            vals = {k: evaluate(v, variables) for k, v in raw.items()}
+            if any(v not in (0, 0.0, None) for v in vals.values()):
+                if not lenient.enabled():
+                    raise UnsupportedGeometry(
+                        f"'{active.name}': flexbodies bajo nodeOffset/nodeMove ≠ 0 "
+                        "(no verificado si se aplica a la malla)"
+                    )
+                for i, axis in enumerate("xyz"):
+                    v = vals.get(axis)
+                    shift[i] += v if isinstance(v, (int, float)) else 0.0
+                lenient.note(
+                    "flexbody_offset",
+                    active.name,
+                    f"flexbodies bajo nodeOffset/nodeMove {vals}: no verificado",
+                    "se suma el desplazamiento a la posición de la malla",
                 )
         for row in rows:
             mesh = row.get("mesh")
@@ -87,23 +108,44 @@ def collect_flexbodies(resolved: ResolvedConfig) -> list[Flexbody]:
             where = f"'{active.name}' flexbody {mesh!r}"
             if not isinstance(mesh, str):
                 raise UnsupportedGeometry(f"{where}: nombre de malla inválido")
-            missing = [k for k in ("pos", "rot", "scale") if k not in opts]
-            if missing:
-                raise UnsupportedGeometry(f"{where}: faltan {missing}")
+            # BeamNG: pos/rot/scale opcionales (0, 0, 1) en la fila del flexbody
+            z0 = {"x": 0, "y": 0, "z": 0}
+            opts = {"pos": z0, "rot": z0, "scale": {"x": 1, "y": 1, "z": 1}, **opts}
             groups = row.get("[group]:") or []
             if isinstance(groups, str):
                 groups = [groups]
-            scale = _vec(opts["scale"], variables, f"{where}.scale")
-            if any(c <= 0 for c in scale):
-                raise UnsupportedGeometry(
-                    f"{where}: escala no positiva {scale} (espejo no soportado)"
+            scale = _vec(opts["scale"], variables, f"{where}.scale", 1.0)
+            if lenient.enabled() and any(c == 0 for c in scale):
+                lenient.note(
+                    "flexbody_hidden",
+                    active.name,
+                    f"{mesh!r}: escala {scale} (malla oculta en BeamNG)",
+                    "el flexbody se omite",
                 )
+                continue
+            if any(c <= 0 for c in scale):
+                if not lenient.enabled() or any(c == 0 for c in scale):
+                    raise UnsupportedGeometry(
+                        f"{where}: escala no positiva {scale} (espejo no soportado)"
+                    )
+                lenient.note(
+                    "flexbody_mirror",
+                    active.name,
+                    f"{mesh!r}: escala negativa {scale} (espejo no soportado)",
+                    "se usa el valor absoluto (la malla no queda espejada)",
+                )
+                scale = tuple(abs(c) for c in scale)
             out.append(
                 Flexbody(
                     part=active.name,
                     mesh=mesh,
                     groups=tuple(groups),
-                    pos=_vec(opts["pos"], variables, f"{where}.pos"),
+                    pos=tuple(
+                        a + b
+                        for a, b in zip(
+                            _vec(opts["pos"], variables, f"{where}.pos"), shift
+                        )
+                    ),
                     rot_deg=_vec(opts["rot"], variables, f"{where}.rot"),
                     scale=scale,
                 )

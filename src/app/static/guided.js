@@ -161,7 +161,13 @@ function openGuided() {
       }
       const box = el("div", {});
       p.replaceChildren(box);
-      if (!(await runStages(box))) { box.append(el("div", { class: "actions" }, retry("Volver a intentarlo"))); return; }
+      if (!(await runStages(box))) {
+        const be = DETAIL.best_effort ? null : el("button", { type: "button", class: "secondary", onclick: async () => {
+          try { if (await enableBestEffort(pid)) { DETAIL.best_effort = true; stepPrepare.enter(p); } } catch (e) { say(e.message); } } }, "Continuar en modo mejor esfuerzo");
+        box.append(el("div", { class: "actions" }, retry("Volver a intentarlo"), be),
+          be ? el("p", { class: "muted small" }, "El modo mejor esfuerzo completa con estimaciones lo que no se puede leer del coche y exporta igualmente, con un aviso de que puede no ser fiel.") : null);
+        return;
+      }
       const guessed = (DETAIL.scripts && DETAIL.scripts.unverified) || [];
       const using = guessed.some((s) => s.used);
       const changes = el("details", {}, el("summary", {}, "Detalle técnico"),
@@ -393,6 +399,7 @@ function openGuided() {
         ["Peso del piloto (kg)", v("driver_mass")], ["Neumáticos extra", String(form.querySelectorAll("input[name=compound]:checked").length)],
         ["Llamas del escape", checked("x_backfire") ? "Sí" : "No"], ["Ayudas de conducción", aids.join(", ") || "ninguna"],
       ];
+      if (!form.elements.best_effort) p.append(bestEffortField(DETAIL.best_effort));
       const result = el("div", {}), installed = el("div", { "aria-live": "polite" });
       api(`/api/car_id?car_id=${encodeURIComponent(fullCarId(v("car_id")))}`).then((r) => {
         if (r.installed_at) installed.replaceChildren(el("div", { class: "notice warning" }, "Ya hay un coche instalado con este identificador: al instalar se sustituirá (el anterior se guarda en la papelera de beam2ac)."));
@@ -413,17 +420,19 @@ function openGuided() {
       form.elements.confirm.checked = true; form.elements.install_overwrite.checked = true;
       const r = await runJob("export", form, list);
       const x = r.result;
+      let approx = null;
+      if (x && x.attempt) { try { approx = approxView((await api(`/api/export?project=${encodeURIComponent(pid)}&attempt=${x.attempt}`)).approximations); } catch (e) { /* sin explicación */ } }
       if (r.status === "hecha" && x && x.installed_to) {
         G.finished = true; back.hidden = next.hidden = true;
         result.replaceChildren(el("div", { class: "notice ok" }, el("strong", {}, "¡Coche instalado en Assetto Corsa!"),
           el("p", {}, "Abre el juego y búscalo en la lista de coches. Todavía no está probado: condúcelo para comprobar que va bien."),
-          el("p", { class: "small" }, el("code", {}, x.installed_to))),
+          el("p", { class: "small" }, el("code", {}, x.installed_to))), approx,
           el("div", { class: "actions" }, el("button", { type: "button", class: "primary", onclick: close }, "Terminar")));
         return false;
       }
       const blocked = x && x.verdict === "bloqueado";
       result.replaceChildren(...[failure(blocked ? "El coche no se ha instalado: se han encontrado errores que lo impiden." : (r.status === "cancelada" ? "Se ha cancelado." : "No se ha podido crear o instalar el coche."), r.error),
-        blocked ? el("div", { class: "actions" }, el("button", { type: "button", class: "secondary", onclick: async () => { await close(); setSimple(false); selectTab("resultados"); showAttempt(x.attempt); } }, "Ver los errores")) : null].filter(Boolean));
+        blocked ? el("div", { class: "actions" }, el("button", { type: "button", class: "secondary", onclick: async () => { await close(); setSimple(false); selectTab("resultados"); showAttempt(x.attempt); } }, "Ver los errores")) : null, approx].filter(Boolean));
       return false;
     },
   };

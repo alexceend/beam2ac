@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from src import lenient
 from src.jbeam.sources import ZipMember
 
 Vec3 = tuple[float, float, float]
@@ -124,8 +125,24 @@ def read_dae(path: str | Path | ZipMember) -> DaeFile:
                     ):
                         position_source = inp.attrib.get("source", "").lstrip("#")
         if gid is None or position_source not in sources:
+            if lenient.enabled():
+                lenient.note(
+                    "dae_empty_geometry",
+                    path.name,
+                    f"geometría {gid!r} sin posiciones",
+                    "se ignora (una malla que la use se omite)",
+                )
+                continue
             raise DaeError(f"{path.name}: geometría {gid!r} sin posiciones")
         if position_source in nonfinite:
+            if lenient.enabled():
+                lenient.note(
+                    "dae_nonfinite",
+                    path.name,
+                    f"{gid}: posiciones con NaN/inf",
+                    "se ignora la geometría (una malla que la use se omite)",
+                )
+                continue
             raise DaeError(f"{path.name}: {gid}: posiciones con NaN/inf")
         values = list(map(float, sources[position_source].split()))
         if len(values) % 3:
@@ -150,16 +167,56 @@ def read_dae(path: str | Path | ZipMember) -> DaeFile:
                 url = child.attrib.get("url")
             elif tag == "matrix" and child.text:
                 matrix = tuple(float(v) for v in child.text.split())
-            elif tag in ("translate", "rotate", "scale"):
-                raise DaeError(
-                    f"{path.name}: nodo '{name}' usa <{tag}> "
-                    "(no soportado; solo <matrix>)"
-                )
+            elif tag in ("translate", "rotate", "scale") and child.text:
+                # COLLADA: transformaciones en orden de aparicion, M = M1 * M2 * ...
+                matrix = _compose(matrix, _elementary(tag, child.text.split()))
         if name:
             if name in dae.nodes:
+                if lenient.enabled():
+                    lenient.note(
+                        "dae_duplicate_node",
+                        path.name,
+                        f"nodo repetido '{name}'",
+                        "se conserva el primero",
+                    )
+                    continue
                 raise DaeError(f"{path.name}: nodo repetido '{name}'")
             dae.nodes[name] = DaeNode(name, url, matrix)
     return dae
+
+
+def _elementary(tag: str, v: list[str]) -> tuple[float, ...]:
+    """Matriz 4x4 (fila a fila) de un <translate>/<rotate>/<scale> de COLLADA
+    (rotate = eje x y z + angulo en grados, Rodrigues)."""
+    import math
+
+    f = [float(x) for x in v]
+    if tag == "translate" and len(f) == 3:
+        return (1, 0, 0, f[0], 0, 1, 0, f[1], 0, 0, 1, f[2], 0, 0, 0, 1)
+    if tag == "scale" and len(f) == 3:
+        return (f[0], 0, 0, 0, 0, f[1], 0, 0, 0, 0, f[2], 0, 0, 0, 0, 1)
+    if tag == "rotate" and len(f) == 4:
+        n = math.sqrt(f[0] ** 2 + f[1] ** 2 + f[2] ** 2) or 1.0
+        x, y, z = f[0] / n, f[1] / n, f[2] / n
+        a = math.radians(f[3])
+        c, s_, t = math.cos(a), math.sin(a), 1 - math.cos(a)
+        return (
+            t * x * x + c, t * x * y - s_ * z, t * x * z + s_ * y, 0,
+            t * x * y + s_ * z, t * y * y + c, t * y * z - s_ * x, 0,
+            t * x * z - s_ * y, t * y * z + s_ * x, t * z * z + c, 0,
+            0, 0, 0, 1,
+        )  # fmt: skip
+    raise DaeError(f"<{tag}> con {len(f)} valores")
+
+
+def _compose(a: tuple[float, ...] | None, b: tuple[float, ...]) -> tuple[float, ...]:
+    if a is None:
+        return b
+    return tuple(
+        sum(a[4 * i + k] * b[4 * k + j] for k in range(4))
+        for i in range(4)
+        for j in range(4)
+    )
 
 
 def bounds(points: list[Vec3]) -> tuple[Vec3, Vec3]:

@@ -82,6 +82,9 @@ class Project:
     reference_data: str | None = None
     # el usuario acepta convertir con scripts de una versión no comprobada (se usa la más parecida)
     allow_unverified_scripts: bool = False
+    # modo «mejor esfuerzo»: exporta coches fuera de las versiones conocidas con valores
+    # de reserva y avisos (veredicto nunca «completo»); ver src/lenient.py
+    best_effort: bool = False
     schema: str = SCHEMA
     root: Path = field(default=Path("."), repr=False, compare=False)
 
@@ -107,6 +110,7 @@ def create_project(
     notes: str = "",
     catalog_root: str = "catalog",
     reference_data: str | Path | None = None,
+    best_effort: bool = False,
 ) -> Project:
     """Crea la carpeta del proyecto. Se niega si ya existe (nunca reescribe)."""
     source.validate()
@@ -123,6 +127,7 @@ def create_project(
         catalog_root=catalog_root,
         notes=notes,
         reference_data=str(reference_data) if reference_data else None,
+        best_effort=best_effort,
         root=root,
     )
     ensure_safe_output_path(root / "project.json").write_text(

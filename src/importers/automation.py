@@ -161,15 +161,63 @@ def is_automation_info(model_info: Mapping[str, Any]) -> bool:
     return provenance_of_info(model_info).is_automation
 
 
-def is_automation(source: Any, combustion: bool | None = None) -> bool:
+def is_automation_strict(source: Any, combustion: bool | None = None) -> bool:
     return (
         is_automation_info(source.model_info)
         or equivalent_known_version(source, combustion)[0] is not None
     )
 
 
+def is_automation(source: Any, combustion: bool | None = None) -> bool:
+    from src import lenient
+
+    if lenient.enabled():  # mejor esfuerzo: se importa como la versión más parecida
+        return True
+    return is_automation_strict(source, combustion)
+
+
+def _best_effort_version(source: Any, combustion: bool | None) -> tuple[str, str]:
+    """Versión conocida más parecida para un coche fuera de las versiones conocidas
+    (solo modo mejor esfuerzo): el código de camsoEngine.lua si es de una conocida; si
+    no, 200409 (sin Lua propio y motor combustionEngine, como los actuales de BeamNG),
+    y 40340 si hay camsoEngine desconocido."""
+    for k, v in source.lua_sha256.items():
+        if k.rsplit("/", 1)[-1] == "camsoEngine.lua" and v in ENGINE_LUA_VERSION:
+            return ENGINE_LUA_VERSION[v], "código de camsoEngine.lua de esa versión"
+    if any(k.rsplit("/", 1)[-1] == "camsoEngine.lua" for k in source.lua_sha256):
+        return "40340", "camsoEngine.lua desconocido: se toma la versión intermedia"
+    if combustion:
+        return "200409", "sin Lua de vehículo y motor combustionEngine"
+    return "200409", "sin versión del exportador: se toma la más reciente conocida"
+
+
 def enrich_metadata(ir: VehicleIR, source: Any, combustion: bool | None = None) -> None:
     """Metadatos propios del exportador de Automation (sin leer archivos)."""
+    from src import lenient
+
+    if lenient.enabled() and not is_automation_strict(source, combustion):
+        guess, why = _best_effort_version(source, combustion)
+        info_ref = S.EvidenceRef(
+            type="file", path=source.vehicle_id, locator="info.json"
+        )
+        declared = source.model_info.get("ExporterVersion")
+        if declared is not None:
+            ir.formats.exporter_version_declared = Param.of(
+                exporter_version_id(declared),
+                "text",
+                "extracted",
+                [info_ref],
+                source_key="ExporterVersion",
+            )
+        note = (
+            "MEJOR ESFUERZO: el coche no coincide con ninguna versión conocida del "
+            f"exportador; se aplican las reglas de la {guess} ({why}); puede no ser fiel"
+        )
+        ir.formats.exporter_version = Param.of(
+            guess, "text", "computed", [info_ref], note=note
+        )
+        lenient.note("exporter_version", source.vehicle_id, note, f"versión {guess}")
+        return
     if "ExporterVersion" in source.model_info:
         info_ref = S.EvidenceRef(
             type="file", path=source.description, locator="info.json"

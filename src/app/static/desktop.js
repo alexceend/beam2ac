@@ -550,7 +550,10 @@ function analysisView(r, withCreate) {
     el("p", { class: "muted small" }, `${id.source_tool || "origen desconocido"} · exportador ${id.exporter_version || "—"} · ${r.path}`),
     withCreate
       ? (r.in_scope ? null : el("div", { class: "notice err" }, el("strong", {}, "Este coche no se puede convertir. "),
-        "Solo se convierten coches creados en Automation y exportados a BeamNG; este parece un coche original de BeamNG u otro mod."))
+        "Solo se convierten con fidelidad coches creados en Automation y exportados a BeamNG; este parece un coche original de BeamNG u otro mod.",
+        el("div", { class: "actions" }, el("button", { type: "button", onclick: () => {
+          if (confirm("Modo mejor esfuerzo: las reglas que no se puedan determinar se sustituirán por estimaciones genéricas y el coche puede NO ser fiel al original. ¿Convertir igualmente?")) createProject(r, true);
+        } }, "Convertir igualmente (mejor esfuerzo)"))))
       : [r.in_scope ? null : el("div", { class: "notice err" }, r.scope_note),
         el("div", { class: r.exportable_today ? "notice ok" : "notice err" },
           r.exportable_today ? "Sin bloqueos de exportación conocidos." : `Hoy no se puede exportar completo: ${r.blockers.length} claves críticas sin valor.`)],
@@ -700,11 +703,11 @@ function configPicker(r) {
   return el("div", { class: "notice" }, el("strong", {}, "Este coche tiene varias configuraciones: elige cuál convertir."),
     el("div", { class: "actions" }, sel, el("button", { class: "primary", type: "button", onclick: () => importSource(r.path, sel.value) }, "Crear el proyecto")));
 }
-async function createProject(r) {
+async function createProject(r, bestEffort = false) {
   const box = $("analysis");
   box.replaceChildren(skeleton(4, "Creando el proyecto…"));
   let p;
-  try { p = await postProject(r); }
+  try { p = await postProject(r, bestEffort); }
   catch (e) {
     box.replaceChildren(el("div", { class: "notice err" }, el("strong", {}, "No se pudo crear el proyecto: "), e.message,
       el("div", { class: "actions" }, el("button", { class: "primary", type: "button", onclick: () => createProject(r) }, "Crear el proyecto"))), analysisView(r, true));
@@ -715,13 +718,13 @@ async function createProject(r) {
   await loadWorkspace(); await openProject(p.id, true);
 }
 // nombre libre: el del vehículo y, si ya existe, con sufijo (nunca se sobrescribe un proyecto)
-async function postProject(r) {
+async function postProject(r, bestEffort = false) {
   // el nombre debe empezar por letra o dígito (NAME en workspace.py)
   const base = r.vehicle.toLowerCase().replace(/[^a-z0-9_.-]/g, "_").replace(/^[^a-z0-9]+/, "").slice(0, 56) || "coche";
   for (let n = 1; ; n++) {
     try {
       return await api("/api/projects", { name: n === 1 ? base : `${base}-${n}`, kind: r.kind, path: r.path, pc: r.config || null,
-        driver_mass: r.driver_mass, mass_choice: massChoiceFor(r.path, r.config || null), notes: "importado" });
+        driver_mass: r.driver_mass, mass_choice: massChoiceFor(r.path, r.config || null), notes: bestEffort ? "importado (mejor esfuerzo)" : "importado", best_effort: bestEffort });
     } catch (e) { if (n >= 20 || !/ya existe/.test(e.message)) throw e; }
   }
 }
@@ -947,6 +950,7 @@ function renderAsistente() {
       el("div", { class: "muted small" }, "Nombre interno del coche en Assetto Corsa: solo minúsculas, números y «_». Si lo dejas vacío se crea uno a partir del nombre del vehículo. Debe ser distinto del de cualquier coche ya instalado.")),
     el("p", { class: "muted small" }, "El coche siempre lleva volante y piloto (sentado, con manos). Como el piloto sale del juego original, el paquete es solo para tu equipo: no se puede compartir ni publicar."),
     DETAILS_BLOCK,
+    bestEffortField(d.best_effort),
     extrasBlock(),
     el("p", { class: "muted small" }, "Sonido: el banco de sonido del motor se genera solo a partir de los WAV del coche."),
     acRoot() ? null : el("div", { class: "notice err" }, AC_MSG),
@@ -977,6 +981,34 @@ function renderAsistente() {
 async function startRun(withModel) {
   try { trackJob(await api("/api/run", { project: CURRENT, with_model: withModel }), CURRENT); }
   catch (e) { toast(e.message, "warn"); }
+}
+// ---- modo de mejor esfuerzo: mismo campo, misma confirmación y mismo visor en la vista avanzada y en la guiada
+const BEST_EFFORT_WARN = "Modo mejor esfuerzo: lo que no se pueda deducir del coche se rellenará con estimaciones genéricas y el resultado se marcará «aproximado_no_fiel»: puede conducir mal o verse incompleto. ¿Continuar?";
+function bestEffortField(checked) {
+  return el("label", { class: "opt" }, el("input", { type: "checkbox", name: "best_effort", checked: !!checked }), " Modo de mejor esfuerzo (coches de versiones desconocidas o con datos que faltan)",
+    el("span", { class: "opt-help" }, "Marcado: el programa averigua qué falta o no encaja, lo completa con estimaciones y exporta igualmente, avisando de que el coche puede no ser fiel. Al terminar se explica qué se aproximó y cómo. Desmarcado: modo estricto (solo se exporta lo que se puede deducir del coche)."));
+}
+async function enableBestEffort(pid) {
+  if (!confirm(BEST_EFFORT_WARN)) return false;
+  await api("/api/best_effort", { project: pid, enabled: true, confirm: true });
+  return true;
+}
+// explicación de una exportación en modo mejor esfuerzo (datos de aproximaciones.json del intento)
+function approxView(a) {
+  if (!a) return null;
+  const est = a.atributos_no_obtenidos_del_origen || [], rel = a.reglas_aplicadas_sin_validar || [], oth = Object.entries(a.otras_aproximaciones || {});
+  const real = a.datos_reales || {};
+  return el("details", { class: "approx", open: true }, el("summary", {}, `Qué se ha aproximado (${est.length} valores estimados, ${rel.length} reglas sin validar, ${oth.length} tipos de aproximación)`),
+    el("div", { class: "notice warning" }, el("strong", {}, `Por qué «${a.veredicto}»: `), (a.por_que_aproximado_no_fiel || []).join(" · ")),
+    el("h4", {}, "Valores que no salen del coche (estimaciones genéricas)"),
+    est.length ? table(["atributo", "valor", "cómo se calculó", "impacto"], est.map((r) => [r.atributo, r.valor, r.como_se_calculo, r.impacto])) : el("p", { class: "ok" }, "ninguno"),
+    el("h4", {}, "Reglas de Automation aplicadas sin validar"),
+    rel.length ? table(["atributo", "incidencia", "qué se hizo"], rel.map((r) => [r.atributo, r.detalle, r.que_se_hizo])) : el("p", { class: "ok" }, "ninguna"),
+    el("h4", {}, "Otras aproximaciones (lectura del coche y del modelo)"),
+    oth.length ? table(["tipo", "veces", "impacto", "ejemplo"], oth.map(([k, o]) => [k, o.veces, o.impacto, o.ejemplos[0] ? `${o.ejemplos[0].donde}: ${o.ejemplos[0].detalle} → ${o.ejemplos[0].que_se_hizo}` : ""])) : el("p", { class: "ok" }, "ninguna"),
+    el("h4", {}, "Datos que sí proceden del coche"),
+    el("p", { class: "small" }, `${real.claves_resueltas_por_reglas_o_decisiones || 0} claves resueltas por reglas o decisiones documentadas. ${real.nota || ""}`),
+    real.ejemplos && real.ejemplos.length ? table(["atributo", "valor", "regla"], real.ejemplos.map((r) => [r.atributo, r.valor, r.regla])) : null);
 }
 // «Extras del coche»: todo opcional; lo marcado se incluye en el coche y en el setup de boxes de AC
 function extrasBlock() {
@@ -1160,7 +1192,9 @@ async function startExport(f, opts = {}) {  // opts: ver trackJob (conversión g
     normal_maps: f.x_normals.checked,
   };
   extras.part_animations = SAVED_ANIMS;
-  const body = { project: CURRENT, confirm: f.confirm.checked, extras, car_id: f.car_id.value.trim() || null,
+  const wantBE = f.best_effort ? f.best_effort.checked : undefined;
+  if (wantBE === true && !DETAIL.best_effort && !confirm(BEST_EFFORT_WARN)) { f.best_effort.checked = false; if (opts.after) opts.after("cancelada", null, "Cancelado"); return; }
+  const body = { project: CURRENT, confirm: f.confirm.checked, extras, best_effort: wantBE, car_id: f.car_id.value.trim() || null,
     ac_root: acRoot(),
     install_overwrite: f.install_overwrite.checked };
   try { const job = await api("/api/export", body); if (opts.onStart) opts.onStart(job); trackJob(job, CURRENT, opts); } catch (e) { fail(e); }
@@ -1285,6 +1319,8 @@ async function showAttempt(id) {
       el("button", { class: "secondary", type: "button", onclick: () => showDoc(`exports/${id}/manifest.json`) }, "Ver manifiesto"),
       el("button", { class: "secondary", type: "button", onclick: () => openFolder(`exports/${id}`) }, "Abrir carpeta en el explorador"),
       el("button", { class: "secondary", type: "button", onclick: () => { selectTab("vista"); loadScene(id); } }, "Vista 3D")),
+    approxView(d.approximations),
+    d.approximations ? el("div", { class: "actions" }, el("button", { class: "secondary", type: "button", onclick: () => showDoc(`exports/${id}/aproximaciones.md`) }, "Ver explicación de las aproximaciones")) : null,
     el("div", { id: "doc" }),
     el("h4", {}, `Errores (${r.errors.length})`),
     r.errors.length ? table(["código", "atributo", "detalle"], r.errors.map((i) => [i.code, i.target, i.detail])) : el("p", { class: "ok" }, "ninguno"),

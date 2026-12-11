@@ -123,7 +123,17 @@ def _floats(text: str | None, stride: int) -> list[tuple[float, ...]]:
     except ValueError:
         vals = [_num(v) for v in toks]
     if len(vals) % stride:
-        raise PureKn5Error(f"fuente con {len(vals)} valores, stride {stride}")
+        from src import lenient
+
+        if not lenient.enabled():
+            raise PureKn5Error(f"fuente con {len(vals)} valores, stride {stride}")
+        lenient.note(
+            "dae_stride",
+            "pure_kn5",
+            f"fuente con {len(vals)} valores, stride {stride}",
+            "se descarta el último valor incompleto",
+        )
+        vals = vals[: len(vals) - len(vals) % stride]
     return [tuple(vals[i : i + stride]) for i in range(0, len(vals), stride)]
 
 
@@ -438,6 +448,17 @@ def build_object_meshes(
         warnings.append(
             f"{name}: {repaired} normales no finitas sustituidas por la de cara"
         )
+    if any(not m.vertices or not m.indices for m in out):
+        from src import lenient
+
+        if lenient.enabled():  # una malla sin vértices o sin caras no puede escribirse
+            lenient.note(
+                "mesh_empty",
+                name,
+                "malla sin vértices o sin caras",
+                "se omite esa malla",
+            )
+            out = [m for m in out if m.vertices and m.indices]
     return out
 
 

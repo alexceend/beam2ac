@@ -31,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from src import lenient
 from src.jbeam import ResolvedConfig, evaluate, parse_table
 
 from .nodes import Node, UnsupportedGeometry, Vec3, _number
@@ -42,6 +43,14 @@ OTHER_WHEEL_SECTIONS = (
     "hubWheelsTSI",
     "monoHubWheels",
 )
+# solo modo mejor esfuerzo: turismo medio, supuesto sin evidencia del coche
+LENIENT_WHEEL_DEFAULTS = {
+    "numRays": 16,
+    "hubNodeWeight": 1.5,
+    "nodeWeight": 0.4,
+    "radius": 0.33,
+    "hubRadius": 0.2,
+}
 REQUIRED = ("numRays", "hubNodeWeight", "nodeWeight", "radius", "hubRadius")
 
 
@@ -70,22 +79,34 @@ def collect_wheels(resolved: ResolvedConfig, nodes: list[Node]) -> list[Wheel]:
     state: dict[str, Any] = {}
     wheels: list[Wheel] = []
     for active in resolved.active:
+        sections = ["pressureWheels"]
         for section in OTHER_WHEEL_SECTIONS:
             if section in active.part.data:
-                raise UnsupportedGeometry(
-                    f"'{active.name}' usa '{section}' "
-                    "(solo pressureWheels está verificado)"
+                if not lenient.enabled():
+                    raise UnsupportedGeometry(
+                        f"'{active.name}' usa '{section}' "
+                        "(solo pressureWheels está verificado)"
+                    )
+                sections.append(section)
+                lenient.note(
+                    "wheel_section",
+                    active.name,
+                    f"sección '{section}' (solo pressureWheels está verificado)",
+                    "se leen sus filas como las de pressureWheels",
                 )
-        if "pressureWheels" not in active.part.data:
-            continue
-        table = parse_table(active.part.data["pressureWheels"], initial_modifiers=state)
-        state = table.final_modifiers
-        for row in table.rows:
-            wheels.append(_wheel(active.name, row, by_id, variables))
+        for section in sections:
+            if section not in active.part.data:
+                continue
+            table = parse_table(active.part.data[section], initial_modifiers=state)
+            state = table.final_modifiers
+            for row in table.rows:
+                w = _wheel(active.name, row, by_id, variables)
+                if w is not None:
+                    wheels.append(w)
     return wheels
 
 
-def _wheel(part: str, row, by_id: dict[str, Node], variables) -> Wheel:
+def _wheel(part: str, row, by_id: dict[str, Node], variables) -> Wheel | None:
     name = row.get("name")
     where = f"'{part}' rueda {name!r}"
     used = (
@@ -101,12 +122,33 @@ def _wheel(part: str, row, by_id: dict[str, Node], variables) -> Wheel:
     }
     missing = [k for k in REQUIRED if props.get(k) is None]
     if missing:
-        raise UnsupportedGeometry(f"{where}: faltan {missing}")
+        if not lenient.enabled():
+            raise UnsupportedGeometry(f"{where}: faltan {missing}")
+        for k in missing:
+            props[k] = LENIENT_WHEEL_DEFAULTS[k]
+        lenient.note(
+            "wheel_props",
+            part,
+            f"rueda {name!r}: faltan {missing}",
+            "valores de un turismo medio: "
+            + ", ".join(f"{k}={LENIENT_WHEEL_DEFAULTS[k]}" for k in missing),
+        )
     if props.get("hasTire", True) is not True:
-        raise UnsupportedGeometry(f"{where}: hasTire = {props.get('hasTire')!r}")
+        if not lenient.enabled():
+            raise UnsupportedGeometry(f"{where}: hasTire = {props.get('hasTire')!r}")
+        props["hasTire"] = True
+        lenient.note("wheel_props", part, f"rueda {name!r}: hasTire falso", "se usa")
     n1, n2 = row.get("node1:"), row.get("node2:")
     for node_id in (n1, n2):
         if node_id not in by_id:
+            if lenient.enabled():
+                lenient.note(
+                    "wheel_node",
+                    part,
+                    f"rueda {name!r}: nodo de eje {node_id!r} inexistente",
+                    "se omite la rueda (su suspensión no está en la configuración)",
+                )
+                return None
             raise UnsupportedGeometry(f"{where}: nodo de eje {node_id!r} inexistente")
     p1, p2 = by_id[n1].pos, by_id[n2].pos
     center = tuple((a + b) / 2 for a, b in zip(p1, p2))

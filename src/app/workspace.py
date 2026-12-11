@@ -445,6 +445,7 @@ class Workspace:
             "notes": meta.get("notes", ""),
             "driver_mass_kg": meta.get("driver_mass_kg"),
             "reference_data": meta.get("reference_data"),
+            "best_effort": meta.get("best_effort") is True,
             "last_run": last_run,
             "decisions": decisions,
             "exports": len(exports),
@@ -589,6 +590,27 @@ class Workspace:
         self._reviews.pop(pid, None)
         return {"allow": allow}
 
+    def set_best_effort(self, pid: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Activa o desactiva el modo mejor esfuerzo de un proyecto existente (mismo ajuste que
+        ``--best-effort`` de la línea de comandos). Cambia las claves de las etapas: se rehacen.
+        """
+        enabled = body.get("enabled")
+        if not isinstance(enabled, bool):
+            raise WorkspaceError("enabled: true o false")
+        if enabled and body.get("confirm") is not True:
+            raise WorkspaceError(
+                "el modo mejor esfuerzo rellena con estimaciones lo que no se puede deducir y el coche puede no ser fiel: confírmalo (confirm: true)"
+            )
+        d = self._idle(pid, "cambiar el modo de conversión")
+        meta = _read_json(d / "project.json")
+        meta["best_effort"] = enabled
+        ensure_safe_output_path(d / "project.json").write_text(
+            json.dumps(meta, indent=1, ensure_ascii=False) + chr(10),
+            encoding="utf-8",
+        )
+        self._reviews.pop(pid, None)
+        return {"best_effort": enabled}
+
     # --------------------------------------------------- versiones de Automation
     def versions_info(self, pid: str) -> dict[str, Any]:
         """Scripts no reconocidos del proyecto, qué cambia y las aceptaciones vigentes (solo lectura)."""
@@ -723,6 +745,26 @@ class Workspace:
             body.get("common_zip") or None,
         )
         mass = parse_driver_mass(body.get("driver_mass"), 70.0)
+        if body.get("best_effort") is True and spec.kind == "zip":
+            # mejor esfuerzo: pack con varios coches, mod sin pieza raíz o varias
+            # configuraciones: el programa lo prepara solo (src/project/prepare_source.py)
+            from src.project.pcpick import best_config
+            from src.project.prepare_source import prepare
+
+            try:
+                derived, prep_notes = prepare(spec.path, name)
+                spec = SourceSpec(
+                    "zip",
+                    str(derived),
+                    spec.pc or best_config(derived, spec.common_zip)[0],
+                    spec.common_zip,
+                )
+                body = {
+                    **body,
+                    "notes": "; ".join([str(body.get("notes", "")), *prep_notes]),
+                }
+            except (ValueError, OSError) as exc:
+                raise WorkspaceError(f"no se pudo preparar el origen: {exc}") from None
         analysis = None
         if body.get("mass_choice"):  # decisiones de masa (conflicto con la ficha)
             from . import diagnostics
@@ -741,6 +783,7 @@ class Workspace:
                 mass,
                 str(body.get("notes", "")),
                 reference_data=body.get("reference_data") or None,
+                best_effort=body.get("best_effort") is True,
             )
             if analysis:
                 _save_mass_decisions(proj.root, analysis)
@@ -954,6 +997,13 @@ class Workspace:
         from src.project.export import export_project
 
         project = self._project(pid)
+        if (
+            isinstance(body.get("best_effort"), bool)
+            and body["best_effort"] != project.best_effort
+        ):
+            # la opción del formulario (vista avanzada o guiada) llega al proyecto antes de exportar
+            self.set_best_effort(pid, {"enabled": body["best_effort"], "confirm": True})
+            project = self._project(pid)
         car_id = str(body.get("car_id") or "").strip().lower() or None
         if car_id is not None and not re.match(r"^[a-z0-9_]+$", car_id):
             raise WorkspaceError("car_id: [a-z0-9_]+")
@@ -980,7 +1030,9 @@ class Workspace:
             model_opts["lights"] = model_options_of(project)["lights"]
         # G2.28: con errores bloqueantes conocidos no se exporta desde la interfaz
         # (el CLI `python -m src.project export` sigue dando el intento «bloqueado»)
-        blocking = self.precheck(pid).get("errors") or []
+        blocking = (
+            [] if project.best_effort else (self.precheck(pid).get("errors") or [])
+        )
         if blocking:
             raise WorkspaceError(
                 f"exportación no permitida: {len(blocking)} errores bloqueantes "
@@ -1137,7 +1189,7 @@ class Workspace:
                     f"{r.get('driver_mass')!r} kg y el exportador usaría {mass:g} kg; "
                     "las reglas que dependen de la masa del piloto no serían las mismas"
                 )
-            if not r["exportable_today"]:
+            if not r["exportable_today"] and body.get("best_effort") is not True:
                 first = ", ".join(b["target"] for b in r["blockers"][:3])
                 raise WorkspaceError(
                     "conversión bloqueada por el análisis: "
@@ -1153,6 +1205,7 @@ class Workspace:
                 SourceSpec(kind, str(vd), pc, None),
                 mass,
                 "conversión directa desde la interfaz",
+                best_effort=body.get("best_effort") is True,
             )
             _save_mass_decisions(proj.root, r)
             from src.project.model import WHEEL_FILE
@@ -1789,6 +1842,11 @@ class Workspace:
             "manifest": _read_json(a / "manifest.json"),
             "report": _read_json(a / "export_report.json"),
             "inspect": inspect_export(a),
+            "approximations": (
+                _read_json(a / "aproximaciones.json")
+                if (a / "aproximaciones.json").is_file()
+                else None
+            ),
             "validation": "automática (estructura, referencias, hashes); "
             "NO es una prueba en el juego",
         }
