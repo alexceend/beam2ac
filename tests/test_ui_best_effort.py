@@ -5,7 +5,6 @@ llega al proyecto y al motor, y la explicación de las aproximaciones se constru
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import tempfile
 import unittest
