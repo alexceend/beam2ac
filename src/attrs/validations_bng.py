@@ -52,10 +52,22 @@ WEIGHT_UNDERREPORTED = {
 }  # exportadores cuyo Weight < masa del juego (G2.29)
 # 230110: 8 réplicas del Trabant, Weight +40,3…+76,5 kg por debajo de los nodos (sin medida en el juego)
 WEIGHT_UNDERREPORT_MAX_BY_VERSION = {"230110": 80.0}
+# Exportadores recientes: el Weight de la ficha NO es la suma de nodos de BeamNG (Δ −16…+96 kg en 7 coches de
+# 6 versiones, los dos signos). La masa del conversor es la medida en los nodos (la que simula BeamNG); la ficha solo
+# detecta una extracción rota (nodos que faltan: Δ del orden del 100 %). Sin medida en el juego: inconclusa si
+# |Δ| ≤ 30 % de la ficha.
+WEIGHT_DIFFERS_REL = 0.30
+WEIGHT_DIFFERS = {
+    "180714", "220921", "221019", "221031", "240717", "37238", "38326", "38597",
+}  # fmt: skip
 IN_GAME_MASS_TOL = 0.6  # kg: nodos de cámara que añade el juego (0,48 kg en G2.13)
 TORQUE_DECLARED_BY_EXPORTER = {
     "40340": "truncado",
     "230110": "truncado",
+    # par declarado truncado (no redondeado): 24319 (75 vs 75,92) y 32073 (1802 vs 1802,83)
+    "221019": "truncado",
+    "221031": "truncado",
+    "240717": "truncado",
 }  # 230110: 8/8 réplicas del Trabant; resto: redondeado (±0,5)
 HP_W = 745.69987158227
 
@@ -291,6 +303,14 @@ def info_validations(
             # desmiente la lectura de los nodos
             result = "inconclusive"
             note += "; el Weight de Automation (40340/230110) no incluye toda la masa de BeamNG"
+        if (
+            result == "fail"
+            and str(fv.get("ir.formats.exporter_version")) in WEIGHT_DIFFERS
+            and abs(diff) <= WEIGHT_DIFFERS_REL * fv["ir.declared.weight"]
+            and "ir.mass.in_game_total" not in fv
+        ):
+            result = "inconclusive"
+            note += "; el Weight de Automation de este exportador no es la suma de nodos de BeamNG"
         v(
             "mass",
             MASS_COVERS,  # identidad publicada (ver docstring, G2.8)

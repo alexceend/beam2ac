@@ -1,0 +1,154 @@
+{
+ "schema": "beam2ac.rule/2",
+ "id": "eng.power_lut_combustion_240717",
+ "version": 1,
+ "target": "ac:power.lut",
+ "kind": "computed",
+ "transform": {
+  "id": "table",
+  "params": {},
+  "input_units": {
+   "x": "table:rpm->N·m"
+  },
+  "output_unit": "table:rpm->N·m",
+  "formula": ""
+ },
+ "scope": {
+  "level": "family",
+  "vehicle": "",
+  "variant": "",
+  "family": "automation_export",
+  "conditions": []
+ },
+ "status": "provisional",
+ "inputs": {
+  "x": "ir.engine.wot_torque_curve"
+ },
+ "conditions": [
+  {
+   "fact": "ir.engine.device_type",
+   "op": "eq",
+   "value": "combustionEngine"
+  },
+  {
+   "fact": "ir.formats.exporter_version",
+   "op": "in",
+   "value": [
+    "240717"
+   ]
+  },
+  {
+   "fact": "ir.engine.forced_induction",
+   "op": "eq",
+   "value": true
+  }
+ ],
+ "applies_when": [],
+ "exceptions": [],
+ "incompatible_with": [],
+ "assumptions": [
+  "curva = estimación de régimen estable del juego (turbocharger.lua getTorqueCoefs, válvula en start + rango/2) × curva NA − fricción; medida en BeamNG con un banco en el eje del motor en 7 vehículos: |medida − estimación| ≤ 4e-05 N·m en las rpm medidas",
+  "AC interpola linealmente entre los puntos del IR (rpm de la tabla del JBeam, techo y rpm añadidas hasta ≤ 0,1 N·m de la curva por rpm, src.importers.beamng.refine_knots): |power.lut − medida| ≤ 0.073 N·m en las rpm medidas (500 rpm … techo − 1)",
+  "densidad relativa del aire = 1: la estimación no incluye intakeAirDensityCoef (combustionEngine.lua l. 748); la medida se normaliza",
+  "decisión 1: el boost ya está en la tabla; sin [TURBO_n]; la dinámica del turbo (retardo, PID de la válvula) no se traslada",
+  "clon de eng.power_lut_combustion@1: sin validar en el exportador 230110",
+  "clon de eng.power_lut_combustion_230110@1: sin validar en el exportador 240717"
+ ],
+ "open_issues": [],
+ "source_doc": [
+  {
+   "type": "code",
+   "path": "src/extract/engine_combustion.py",
+   "locator": "read_combustion_engine",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "src/importers/beamng.py",
+   "locator": "_import_combustion_engine",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "G:/SteamLibrary/steamapps/common/BeamNG.drive/lua/vehicle/powertrain/combustionEngine.lua",
+   "locator": "l. 82-103 (getTorqueData, turbo); l. 731-802 (updateTorque)",
+   "sha256": "c3aa446393cc4af240fb71ddab4880afb857090a97f18d1d89b904e44728a03d",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "G:/SteamLibrary/steamapps/common/BeamNG.drive/lua/vehicle/powertrain/turbocharger.lua",
+   "locator": "l. 527-547 getTorqueCoefs; l. 163-205 updateFixedStep",
+   "sha256": "004810d6fb991b086288c1a2802f30419922eed0221632efe923d4d87ad76f29",
+   "note": ""
+  }
+ ],
+ "target_doc": [
+  {
+   "type": "doc",
+   "path": "sample_assetto/data/engine.ini",
+   "locator": "comentarios de Kunos",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/assetto_engine_semantics.md",
+   "locator": "[ENGINE_DATA]",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/beamng_to_assetto_engine_mapping.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "evidence": [
+  {
+   "type": "report",
+   "path": "docs/research/g210_d_g29_decisions_2026-11-02.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "output/g210_d_g29_decisions_2026-11-02/medicion_beamng/medicion.json",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "output/g210_d_g29_decisions_2026-11-02/medicion_beamng/medicion.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/exportador_230110_2026-12-10.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "validations": [],
+ "supersedes": "",
+ "history": [
+  {
+   "date": "2026-12-11",
+   "author": "claude (versiones nuevas del exportador, cobertura provisional)",
+   "action": "create",
+   "reason": "clon de eng.power_lut_combustion_230110@1 para el exportador 240717, sin validar",
+   "status_from": "",
+   "status_to": "provisional"
+  }
+ ],
+ "notes": "clon para 240717"
+}

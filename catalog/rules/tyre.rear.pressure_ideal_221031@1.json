@@ -1,0 +1,133 @@
+{
+ "schema": "beam2ac.rule/2",
+ "id": "tyre.rear.pressure_ideal_221031",
+ "version": 1,
+ "target": "ac:tyres.ini/REAR/PRESSURE_IDEAL",
+ "kind": "direct",
+ "transform": {
+  "id": "identity",
+  "params": {},
+  "input_units": {
+   "x": "psi"
+  },
+  "output_unit": "psi",
+  "formula": ""
+ },
+ "scope": {
+  "level": "family",
+  "vehicle": "",
+  "variant": "",
+  "family": "automation_export",
+  "conditions": []
+ },
+ "status": "provisional",
+ "inputs": {
+  "x": "ir.tyres.axles.rear.pressure"
+ },
+ "conditions": [
+  {
+   "fact": "ir.formats.exporter_version",
+   "op": "in",
+   "value": [
+    "221031"
+   ]
+  },
+  {
+   "fact": "ir.tyres.axles.rear.pressure",
+   "op": "exists",
+   "value": null
+  }
+ ],
+ "applies_when": [],
+ "exceptions": [],
+ "incompatible_with": [],
+ "assumptions": [
+  "IDEAL = presión estática ⇒ pressureRatio = 0 (las curvas se midieron a esa presión); sin PRESSURE_*_GAIN la presión dinámica de AC no cambia el agarre",
+  "ningún 200409 se ha probado en AC",
+  "clon de tyre.rear.pressure_ideal_200409@1: sin validar en el exportador 230110",
+  "clon de tyre.rear.pressure_ideal_230110@1: sin validar en el exportador 221031"
+ ],
+ "open_issues": [],
+ "source_doc": [
+  {
+   "type": "code",
+   "path": "src/extract/tyre_bench.py",
+   "locator": "reduce_rows / binned_points / vertical_*",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "src/importers/beamng.py",
+   "locator": "_import_tyre_bench",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "output/g220_2026-11-07/banco/lua_src/lua/vehicle/extensions/beam2acTyre.lua",
+   "locator": "banco virtual",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "target_doc": [
+  {
+   "type": "code",
+   "path": "output/g220_2026-11-07/acs_tyre/c",
+   "locator": "neumático de AC",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "output/g220_2026-11-07/acs_tyre/c",
+   "locator": "neumático de AC (claves; desplazamientos en ../tipos.txt)",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "output/g220_2026-11-07/acs_tyre/c",
+   "locator": "neumático de AC",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "src/ac/tyre_sctm.py",
+   "locator": "transcripción del modelo",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "evidence": [
+  {
+   "type": "report",
+   "path": "docs/research/g220_tyre_grip_model_2026-11-07.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/exportador_230110_2026-12-10.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "validations": [],
+ "supersedes": "",
+ "history": [
+  {
+   "date": "2026-12-11",
+   "author": "claude (versiones nuevas del exportador, cobertura provisional)",
+   "action": "create",
+   "reason": "clon de tyre.rear.pressure_ideal_230110@1 para el exportador 221031, sin validar",
+   "status_from": "",
+   "status_to": "provisional"
+  }
+ ],
+ "notes": "clon para 221031"
+}

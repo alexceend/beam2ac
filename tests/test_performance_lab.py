@@ -91,8 +91,8 @@ class TestRealPackage(unittest.TestCase):
                 continue
             found += 1
             if 100 in r.marks:
-                # cota 30 s: coches pequeños y lentos (p. ej. turbot_aster, 626 kg, 3 marchas, ~80 N·m) son legítimos
-                self.assertTrue(1.5 < r.marks[100] < 30, (d, r.marks))
+                # cota 60 s: coches pequeños y lentos (turbot_aster, 626 kg, ~80 N·m; Trabant 601, 32 CV: 42 s en el simulador simple) son legítimos
+                self.assertTrue(1.5 < r.marks[100] < 60, (d, r.marks))
         if not found:
             self.skipTest("sin builds")
 

@@ -54,7 +54,10 @@ def _entries(zf: zipfile.ZipFile) -> dict[str, dict[str, str]]:
 
 
 def prepare(
-    vehicle_zip: str | Path, name: str, beamng_vehicles: Path | None = None
+    vehicle_zip: str | Path,
+    name: str,
+    beamng_vehicles: Path | None = None,
+    vehicle_id: str | None = None,
 ) -> tuple[Path, list[str]]:
     """(zip derivado, notas). ``name``: nombre de la carpeta de trabajo (el del proyecto)."""
     vehicle_zip = Path(vehicle_zip)
@@ -77,7 +80,11 @@ def prepare(
             jb = sum(r.endswith(".jbeam") for r in e)
             return (int(pcs > 0 and jb > 0), int(has_main(e)), pcs)
 
-        vid = max(sorted(vehicles), key=score)
+        if vehicle_id is not None and vehicle_id not in vehicles:
+            raise ValueError(
+                f"el zip no contiene el vehículo {vehicle_id!r}: {sorted(vehicles)}"
+            )
+        vid = vehicle_id or max(sorted(vehicles), key=score)
         if len(vehicles) > 1:
             notes.append(
                 f"el zip contiene {len(vehicles)} vehículos {sorted(vehicles)}: se convierte '{vid}'"

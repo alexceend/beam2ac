@@ -59,6 +59,15 @@ def main(argv: list[str] | None = None) -> int:
         "resueltos",
     )
     n.add_argument(
+        "--prepare",
+        action="store_true",
+        help="prepara el zip (un vehículo, mod sobre el coche base de BeamNG) sin activar el mejor esfuerzo",
+    )
+    n.add_argument(
+        "--vehicle-id",
+        help="vehículo de un zip con varios (con --prepare o --best-effort)",
+    )
+    n.add_argument(
         "--best-effort",
         action="store_true",
         help="modo mejor esfuerzo: coches fuera de las versiones conocidas con valores "
@@ -157,17 +166,20 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "new":
             if bool(args.vehicle_dir) == bool(args.vehicle_zip):
                 ap.error("indica --vehicle-dir o --vehicle-zip")
-            if args.best_effort and args.vehicle_zip:
+            prep = args.best_effort or args.prepare
+            if prep and args.vehicle_zip:
                 from .prepare_source import prepare
 
-                derived, notes = prepare(args.vehicle_zip, Path(args.out).name)
+                derived, notes = prepare(
+                    args.vehicle_zip, Path(args.out).name, vehicle_id=args.vehicle_id
+                )
                 args.vehicle_zip = derived
                 args.notes = (args.notes + " | " if args.notes else "") + " ; ".join(
                     notes
                 )
                 for n in notes:
                     print(f"preparación (mejor esfuerzo): {n}")
-            if args.best_effort and args.vehicle_zip and not args.pc:
+            if prep and args.vehicle_zip and not args.pc:
                 from .pcpick import best_config
 
                 try:
