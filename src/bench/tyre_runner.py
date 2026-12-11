@@ -217,7 +217,9 @@ def launch(
     exe = Path(beamng_root) / BEAMNG_EXE
     if not exe.is_file():
         raise BenchError(f"no existe {exe}")
-    if beamng_running():
+    # BEAM2AC_BENCH_PARALLEL=1: varias sesiones a la vez, cada una con su carpeta de usuario aislada
+    # (decisión del usuario, 2026-12-11); por defecto, nunca dos a la vez
+    if not os.environ.get("BEAM2AC_BENCH_PARALLEL") and beamng_running():
         raise BenchError("BeamNG ya está en ejecución: nunca dos sesiones a la vez")
     user = Path(work) / f"userpath_{session}"
     ref = time.time()

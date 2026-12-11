@@ -350,6 +350,8 @@ def _lock_path() -> Path:
 
 def _acquire_lock() -> None:
     """Un único banco a la vez en TODA la máquina (BeamNG es uno solo)."""
+    if os.environ.get("BEAM2AC_BENCH_PARALLEL"):
+        return  # sesiones paralelas elegidas por el usuario: cada trabajo tiene su carpeta (por huella)
     lock = ensure_safe_output_path(_lock_path())
     lock.parent.mkdir(parents=True, exist_ok=True)
     if lock.exists():
@@ -370,6 +372,8 @@ def _acquire_lock() -> None:
 
 
 def _release_lock() -> None:
+    if os.environ.get("BEAM2AC_BENCH_PARALLEL"):
+        return
     try:
         _lock_path().unlink()
     except FileNotFoundError:
@@ -427,7 +431,7 @@ def run(
             label = f"{vd.name}_{fingerprint(vd, pc)[:8]}"
     work = Path(work) if work else work_dir(kind, vd, pc)
     ensure_safe_output_path(work / "x")
-    if tyre_runner.beamng_running():
+    if not os.environ.get("BEAM2AC_BENCH_PARALLEL") and tyre_runner.beamng_running():
         raise BenchError("BeamNG ya está en ejecución: ciérrelo antes de medir")
     _acquire_lock()
     try:
