@@ -79,7 +79,7 @@ OLD_MEMBERSHIP = [  # hasta 2026-11-02 (G2.5b)
 NEW_MEMBERSHIP = [
     ("ir.identity.source_tool", "eq", "Automation"),
     ("ir.identity.author", "eq", "Camshaft Software LTD"),
-    ("ir.formats.exporter_version", "in", ["38022", "40340", "200409"]),
+    ("ir.formats.exporter_version", "in", ["38022", "40340", "200409", "230110"]),
 ]
 PROTECTING = ("ir.formats.exporter_version", "ir.engine.device_type")
 
@@ -618,11 +618,13 @@ class TestTractionRuleV3(unittest.TestCase):
             [
                 "dt.traction@3",
                 "dt.traction_awd@1",
+                "dt.traction_awd_230110@1",
                 "dt.traction_awd_40340@1",
                 "dt.traction_awd_lockc@1",
+                "dt.traction_awd_lockc_230110@1",
                 "dt.traction_awd_lockc_40340@1",
                 "dt.traction_awd_viscous_40340@1",
-            ],  # G2.30, G2.44, bisexual_aspiration (2026-11-16), agus viscoso (2026-11-22)
+            ],  # G2.30, G2.44, bisexual_aspiration (2026-11-16), agus viscoso (2026-11-22), 230110 (2026-12-10)
         )
 
     def test_invariant_family_rules_are_protected(self) -> None:
@@ -1143,6 +1145,8 @@ class TestTractionRuleOnCorpus(unittest.TestCase):
                         r.key
                         for r in catalog().rules.values()
                         if r.kind != "applicability"
+                        and "_230110"
+                        not in r.id  # clones provisionales de otra versión
                         and ("_axle" in r.id or r.id.startswith("susp.axle_"))
                         and not any(f"_j{n}_" in r.id + "_" for n in (5, 6, 7))
                         and "nodriver" not in r.id  # el test usa piloto de 70 kg
@@ -1155,6 +1159,7 @@ class TestTractionRuleOnCorpus(unittest.TestCase):
                         r.key
                         for r in catalog().rules.values()
                         if ("_lockc" in r.id or "_openmode" in r.id)
+                        and "_230110" not in r.id
                         and not r.id.endswith("_40340")  # reglas de 40340 + camsoEngine
                     }
                 # G2.16: por eje con doble triángulo medido; dirección con DWB delantero

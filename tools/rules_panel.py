@@ -120,6 +120,11 @@ def plan_clone(
             continue
         if vs != [base]:
             continue
+        if d["id"].startswith("dt.awd_") and "_lsd" in d["id"]:
+            skipped.append(
+                f"{d['id']}@{d['version']}: LSD de tracción total solo con veredicto de AC de esa versión"
+            )
+            continue
         if not re.search(rf"_{base}(?![0-9])", d["id"]):
             skipped.append(f"{d['id']}@{d['version']}: el id no lleva sufijo _{base}")
             continue
