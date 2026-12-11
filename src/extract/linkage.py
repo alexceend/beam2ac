@@ -842,12 +842,37 @@ def analyse_corner(
                     if rank(e) != 5:
                         continue
                     names = tuple(f"{links[i].chassis}-{links[i].upright}" for i in sub)
+
+                    # desempate por GEOMETRÍA (posiciones en el marco reflejado a la
+                    # derecha), no por nombre: dos ruedas simétricas con barras de
+                    # reparto redundantes eligen el mismo subconjunto espejado (el
+                    # nombre de los nodos izquierdo/derecho rompía el empate al azar)
+                    def _g(idx: Iterable[int]) -> tuple:
+                        return tuple(
+                            sorted(
+                                tuple(round(c, 6) for c in pos(links[i].chassis))
+                                + tuple(round(c, 6) for c in pos(links[i].upright))
+                                for i in idx
+                            )
+                        )
+
+                    # (el papel de cada barra cuenta: triángulo 1, triángulo 2, barra)
+                    geo = (_g(a1), _g(a2), _g([rod]))
                     cands.append(
-                        (-(e[1] / e[-1]), names, sub, kn, (u1, a1), (u2, a2), rod)
+                        (
+                            -round(e[1] / e[-1], 9),
+                            geo,
+                            names,
+                            sub,
+                            kn,
+                            (u1, a1),
+                            (u2, a2),
+                            rod,
+                        )
                     )
-    cands.sort(key=lambda c: c[:2])
+    cands.sort(key=lambda c: c[:3])
     best: tuple | None = None
-    for ncond, names, sub, kn, ua1, ua2, rod in cands:
+    for ncond, _geo, names, sub, kn, ua1, ua2, rod in cands:
         sw = sweep(kn, [0.0] * 6, travels)
         c0s, t0s, x0s = sw[0.0][:3]
         c0r, t0r, x0r = ref[0.0][:3]

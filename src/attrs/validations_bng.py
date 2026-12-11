@@ -46,9 +46,17 @@ from .facts_bng import Fact
 ROUNDING = 0.5
 MASS_COVERS = ["bng.mass.total"]
 WEIGHT_UNDERREPORT_MAX = 60.0  # kg: observado +1,7…+38,8 en los 40340 medidos
-WEIGHT_UNDERREPORTED = {"40340"}  # exportadores cuyo Weight < masa del juego (G2.29)
+WEIGHT_UNDERREPORTED = {
+    "40340",
+    "230110",
+}  # exportadores cuyo Weight < masa del juego (G2.29)
+# 230110: 8 réplicas del Trabant, Weight +40,3…+76,5 kg por debajo de los nodos (sin medida en el juego)
+WEIGHT_UNDERREPORT_MAX_BY_VERSION = {"230110": 80.0}
 IN_GAME_MASS_TOL = 0.6  # kg: nodos de cámara que añade el juego (0,48 kg en G2.13)
-TORQUE_DECLARED_BY_EXPORTER = {"40340": "truncado"}  # resto: redondeado (±0,5)
+TORQUE_DECLARED_BY_EXPORTER = {
+    "40340": "truncado",
+    "230110": "truncado",
+}  # 230110: 8/8 réplicas del Trabant; resto: redondeado (±0,5)
 HP_W = 745.69987158227
 
 
@@ -269,7 +277,11 @@ def info_validations(
         note = f"Δ = {diff:+.2f} kg"
         if (
             result == "fail"
-            and 0 < diff <= WEIGHT_UNDERREPORT_MAX
+            and 0
+            < diff
+            <= WEIGHT_UNDERREPORT_MAX_BY_VERSION.get(
+                str(fv.get("ir.formats.exporter_version")), WEIGHT_UNDERREPORT_MAX
+            )
             and str(fv.get("ir.formats.exporter_version")) in WEIGHT_UNDERREPORTED
             and "ir.mass.in_game_total" not in fv
         ):
@@ -278,9 +290,7 @@ def info_validations(
             # y +1,7…+39 kg frente a la ficha): sin medida del juego no confirma ni
             # desmiente la lectura de los nodos
             result = "inconclusive"
-            note += (
-                "; el Weight de Automation (40340) no incluye toda la masa de BeamNG"
-            )
+            note += "; el Weight de Automation (40340/230110) no incluye toda la masa de BeamNG"
         v(
             "mass",
             MASS_COVERS,  # identidad publicada (ver docstring, G2.8)
