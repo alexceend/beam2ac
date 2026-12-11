@@ -32,7 +32,7 @@ def fake_runner(project, stages, log=print):
 
 
 def wait(ws: Workspace, jid: str) -> dict:
-    for _ in range(200):
+    for _ in range(2400):  # tope 120 s: el flujo real crece con el catálogo
         j = ws.job(jid)
         if j["status"] != "en_curso":
             return j

@@ -1,0 +1,95 @@
+{
+ "schema": "beam2ac.rule/2",
+ "id": "app.tyres.rear.dx0_190731",
+ "version": 1,
+ "target": "ac:tyres.ini/REAR/DX0",
+ "kind": "applicability",
+ "transform": {
+  "id": "constant",
+  "params": {
+   "value": null
+  },
+  "input_units": {},
+  "output_unit": "1",
+  "formula": ""
+ },
+ "scope": {
+  "level": "family",
+  "vehicle": "",
+  "variant": "",
+  "family": "automation_export",
+  "conditions": []
+ },
+ "status": "provisional",
+ "inputs": {},
+ "conditions": [
+  {
+   "fact": "ir.formats.exporter_version",
+   "op": "in",
+   "value": [
+    "190731"
+   ]
+  }
+ ],
+ "applies_when": [
+  {
+   "fact": "ac:tyres.ini/HEADER/VERSION",
+   "op": "lt",
+   "value": 5
+  }
+ ],
+ "exceptions": [],
+ "incompatible_with": [],
+ "assumptions": [
+  "clon de app.tyres.rear.dx0_200409@1: sin validar en el exportador 230110",
+  "clon de app.tyres.rear.dx0_230110@1: sin validar en el exportador 190731"
+ ],
+ "open_issues": [],
+ "source_doc": [
+  {
+   "type": "code",
+   "path": "output/g220_2026-11-07/acs_tyre/c",
+   "locator": "neumático de AC",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "target_doc": [
+  {
+   "type": "code",
+   "path": "output/g220_2026-11-07/acs_tyre/c",
+   "locator": "neumático de AC",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "evidence": [
+  {
+   "type": "report",
+   "path": "docs/research/g220_tyre_grip_model_2026-11-07.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/exportador_230110_2026-12-10.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "validations": [],
+ "supersedes": "",
+ "history": [
+  {
+   "date": "2026-12-11",
+   "author": "claude (versiones nuevas del exportador, cobertura provisional)",
+   "action": "create",
+   "reason": "clon de app.tyres.rear.dx0_230110@1 para el exportador 190731, sin validar",
+   "status_from": "",
+   "status_to": "provisional"
+  }
+ ],
+ "notes": "clon para 190731"
+}

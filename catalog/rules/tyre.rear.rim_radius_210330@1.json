@@ -1,0 +1,113 @@
+{
+ "schema": "beam2ac.rule/2",
+ "id": "tyre.rear.rim_radius_210330",
+ "version": 1,
+ "target": "ac:tyres.ini/REAR/RIM_RADIUS",
+ "kind": "direct",
+ "transform": {
+  "id": "identity",
+  "params": {},
+  "input_units": {
+   "x": "m"
+  },
+  "output_unit": "m",
+  "formula": ""
+ },
+ "scope": {
+  "level": "family",
+  "vehicle": "",
+  "variant": "",
+  "family": "automation_export",
+  "conditions": []
+ },
+ "status": "provisional",
+ "inputs": {
+  "x": "ir.tyres.axles.rear.hub_radius"
+ },
+ "conditions": [
+  {
+   "fact": "ir.formats.exporter_version",
+   "op": "in",
+   "value": [
+    "210330"
+   ]
+  }
+ ],
+ "applies_when": [],
+ "exceptions": [],
+ "incompatible_with": [],
+ "assumptions": [
+  "mismo bloque pressureWheels y misma semántica que la regla del Ibiza (tyre.rear.rim_radius@2), usada en la base conducida en AC; ningún 200409 se ha probado en AC",
+  "clon de tyre.rear.rim_radius_200409@1: sin validar en el exportador 230110",
+  "clon de tyre.rear.rim_radius_230110@1: sin validar en el exportador 210330"
+ ],
+ "open_issues": [],
+ "source_doc": [
+  {
+   "type": "code",
+   "path": "src/extract/brakes_tyres.py",
+   "locator": "WheelTyre",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "file",
+   "path": "samples_beamng/2020_rpm_legion_grand_touring/vehicles/2020_rpm_legion_grand_touring/wheels_front.jbeam",
+   "locator": "pressureWheels hubRadius (comentarios del exportador)",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "target_doc": [
+  {
+   "type": "doc",
+   "path": "sample_assetto/data/tyres.ini",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/suspension_frenos_neumaticos_aero.md",
+   "locator": "§4",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "evidence": [
+  {
+   "type": "report",
+   "path": "docs/research/g219_desbloqueo_integral_200409.md",
+   "locator": "§3 neumáticos",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/suspension_frenos_neumaticos_aero.md",
+   "locator": "§4",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/exportador_230110_2026-12-10.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "validations": [],
+ "supersedes": "",
+ "history": [
+  {
+   "date": "2026-12-11",
+   "author": "claude (versiones nuevas del exportador, cobertura provisional)",
+   "action": "create",
+   "reason": "clon de tyre.rear.rim_radius_230110@1 para el exportador 210330, sin validar",
+   "status_from": "",
+   "status_to": "provisional"
+  }
+ ],
+ "notes": "clon para 210330"
+}

@@ -85,6 +85,15 @@ NEW_MEMBERSHIP = [
 CLONED_VERSIONS = (
     "230110", "180714", "220921", "221019", "221031", "240717",
     "37238", "38326", "38597", "221209", "221214", "38108",
+    "180720",
+    "180727",
+    "180921",
+    "190731",
+    "200203",
+    "210215",
+    "210330",
+    "210416",
+    "210705",
 )  # fmt: skip
 
 
@@ -454,6 +463,8 @@ class TestControlsExcluded(unittest.TestCase):
 class TestClosedListOfNewMembers(unittest.TestCase):
     """REAL: con la pertenencia anterior, las altas son exactamente los 7 del 200409."""
 
+    # migración puntual (142 s); la pertenencia vigente: TestTractionRuleV3
+    @pytest.mark.ampliada
     def test_new_members_are_the_closed_list(self) -> None:
         from migrate_family_provenance import EXPECTED_NEW_MEMBERS
 
@@ -1171,6 +1182,15 @@ class TestTractionRuleOnCorpus(unittest.TestCase):
                                 "221209",
                                 "221214",
                                 "38108",
+                                "180720",
+                                "180727",
+                                "180921",
+                                "190731",
+                                "200203",
+                                "210215",
+                                "210330",
+                                "210416",
+                                "210705",
                             )
                         )  # clones provisionales de otras versiones
                         and ("_axle" in r.id or r.id.startswith("susp.axle_"))

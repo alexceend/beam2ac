@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from src.attrs.store import REPO_CATALOG, Catalog
 from src.attrs.transforms import TransformError, apply
 from src.lab.ac_step4wd import (
@@ -278,6 +280,8 @@ class TestRuleToolGate(unittest.TestCase):
         self.assertEqual(self.tool.main([]), 2)
         self.assertEqual(self.tool.main(["--hypothetical"]), 2)
 
+    # 88 s (copia el catálogo); la puerta: test_cli_refuses_*, test_g223_lsd_rules
+    @pytest.mark.ampliada
     def test_hypothetical_writes_only_into_copy(self):
         with tempfile.TemporaryDirectory() as t:
             cat = Path(t) / "catalog"
