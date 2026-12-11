@@ -33,28 +33,28 @@ def test_known_version_is_itself():
 
 
 def test_unknown_version_with_identical_code_maps_to_that_version():
-    assert equivalent_known_version(src(38597, lua(E40)))[0] == "40340"
-    assert equivalent_known_version(src(38597, lua(E38)))[0] == "38022"
-    assert is_automation(src(38597, lua(E40)))
+    assert equivalent_known_version(src(99999, lua(E40)))[0] == "40340"
+    assert equivalent_known_version(src(99999, lua(E38)))[0] == "38022"
+    assert is_automation(src(99999, lua(E40)))
 
 
 def test_unknown_engine_lua_blocks_with_reason():
-    v, why = equivalent_known_version(src(38597, lua("0" * 64)))
+    v, why = equivalent_known_version(src(99999, lua("0" * 64)))
     assert v is None and "camsoEngine.lua ausente o desconocido" in why
-    assert not is_automation(src(38597, lua("0" * 64)))
+    assert not is_automation(src(99999, lua("0" * 64)))
 
 
 def test_changed_secondary_lua_blocks():
-    v, why = equivalent_known_version(src(38597, lua(E40, cefaero="1" * 64)))
+    v, why = equivalent_known_version(src(99999, lua(E40, cefaero="1" * 64)))
     assert v is None and "cefaero" in why
 
 
 def test_not_automation_never_maps():
-    assert equivalent_known_version(src(38597, lua(E40), author="otro"))[0] is None
+    assert equivalent_known_version(src(99999, lua(E40), author="otro"))[0] is None
 
 
 def test_no_lua_needs_combustion_marker():
-    s = src(38597, {})
+    s = src(99999, {})
     assert equivalent_known_version(s)[0] is None
     assert equivalent_known_version(s, combustion=False)[0] is None
     assert equivalent_known_version(s, combustion=True)[0] == "200409"
@@ -128,7 +128,7 @@ from src.importers.automation import is_automation_info  # noqa: E402
 
 
 def test_pairing_equals_info_detector_always():
-    for v in (38022, 40340, 200409, 38597, "x"):
+    for v in (38022, 40340, 200409, 99999, "x"):
         for t, a in (
             ("Automation", "Camshaft Software LTD"),
             ("Automation", "otro"),
@@ -144,12 +144,12 @@ def test_known_version_all_detectors_agree():
 
 
 def test_unknown_version_with_known_lua_detectors_differ_on_purpose():
-    s = src(38597, lua(E40))
+    s = src(99999, lua(E40))
     assert is_automation(s) and not declares_automation(s.model_info)
 
 
 def test_unknown_version_unknown_lua_nobody_accepts():
-    s = src(38597, lua("0" * 64))
+    s = src(99999, lua("0" * 64))
     assert not is_automation(s) and not declares_automation(s.model_info)
 
 
@@ -165,6 +165,6 @@ def test_incomplete_info_json():
 
 
 def test_ambiguous_no_lua_without_combustion_blocks_and_with_it_accepts():
-    s = src(38597, {})
+    s = src(99999, {})
     assert not is_automation(s, None) and not is_automation(s, False)
     assert is_automation(s, True) and equivalent_known_version(s, True)[0] == "200409"

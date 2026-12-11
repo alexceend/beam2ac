@@ -80,6 +80,12 @@ def _brute(driver_mass, driver_rel):
     return cg_loc, yw - g[1], inertia
 
 
+CLONED_VERSIONS = (
+    "230110", "180714", "220921", "221019", "221031", "240717", "37238", "38326",
+    "38597", "221209", "221214", "38108",
+)  # fmt: skip
+
+
 class TestTransforms(unittest.TestCase):
     REL = (0.32, 0.2, -0.45)
 
@@ -294,8 +300,10 @@ class TestRealVehicles(unittest.TestCase):
         mine = [
             r
             for r in cat.rules.values()
-            if r.id.endswith("_driver") and r.version == 1 and "_230110" not in r.id
-        ]  # los clones provisionales de 230110 (2026-12-10) no son reglas nuevas de G2.45
+            if r.id.endswith("_driver")
+            and r.version == 1
+            and not any(f"_{v}" in r.id for v in CLONED_VERSIONS)
+        ]  # los clones provisionales de versiones nuevas (230110, 2026-12-10; 180714… 2026-12-11) no son reglas nuevas de G2.45
         self.assertEqual(len(mine), 16)
         for r in mine:
             self.assertEqual(r.scope.level, "family")

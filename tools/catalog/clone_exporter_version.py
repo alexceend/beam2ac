@@ -91,6 +91,9 @@ def plan(donors: list[str], new: str) -> list[S.Rule]:
             vs = _versions_of(d) or []
             if donor not in vs:
                 continue
+            # LSD de tracción total: solo con veredicto de AC por versión (tests/test_g221_lsd.py)
+            if d["id"].startswith("dt.awd_") and "_lsd" in d["id"]:
+                continue
             k = _key(d, vs)
             if k in seen:
                 continue

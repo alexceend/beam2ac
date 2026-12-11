@@ -34,12 +34,32 @@ def resolved(vehicle_dir: Path):
     return {r.target: r for r in results}
 
 
+# clones provisionales de versiones nuevas (2026-12-11): sus ids conservan «_40340_» del donante
+NEW_VERSIONS = tuple(
+    f"_{v}"
+    for v in (
+        "180714",
+        "220921",
+        "221019",
+        "221031",
+        "240717",
+        "37238",
+        "38326",
+        "38597",
+        "221209",
+        "221214",
+        "38108",
+    )
+)
+
+
 class TestClones(unittest.TestCase):
     def test_clones_differ_only_in_version_status_and_provenance(self):
         # el LSD 2WD (dt.diff_*) es nuevo y el embrague se clona del Ibiza: aparte
         clones = sorted(
             p
             for p in RULES.glob("*_40340*@1.json")
+            if not p.name.split("@")[0].endswith(NEW_VERSIONS)
             if not p.name.startswith(("dt.diff_", "dt.clutch_max_torque_"))
             # G2.29: frenos con codo y aerodinámica cefaero cambian también condiciones
             and "_knee_40340" not in p.name and "_cefaero_40340" not in p.name

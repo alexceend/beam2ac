@@ -79,8 +79,20 @@ OLD_MEMBERSHIP = [  # hasta 2026-11-02 (G2.5b)
 NEW_MEMBERSHIP = [
     ("ir.identity.source_tool", "eq", "Automation"),
     ("ir.identity.author", "eq", "Camshaft Software LTD"),
-    ("ir.formats.exporter_version", "in", ["38022", "40340", "200409", "230110"]),
+    ("ir.formats.exporter_version", "in", list(automation.KNOWN_EXPORTER_VERSIONS)),
 ]
+
+CLONED_VERSIONS = (
+    "230110", "180714", "220921", "221019", "221031", "240717",
+    "37238", "38326", "38597", "221209", "221214", "38108",
+)  # fmt: skip
+
+
+def _cloned(rule_id: str) -> bool:
+    """Regla provisional clonada a otra versión del exportador (no es de las que miden los tests históricos)."""
+    return any(f"_{v}" in rule_id for v in CLONED_VERSIONS)
+
+
 PROTECTING = ("ir.formats.exporter_version", "ir.engine.device_type")
 
 
@@ -1144,8 +1156,23 @@ class TestTractionRuleOnCorpus(unittest.TestCase):
                         r.key
                         for r in catalog().rules.values()
                         if r.kind != "applicability"
-                        and "_230110"
-                        not in r.id  # clones provisionales de otra versión
+                        and not any(
+                            f"_{v}" in r.id
+                            for v in (
+                                "230110",
+                                "180714",
+                                "220921",
+                                "221019",
+                                "221031",
+                                "240717",
+                                "37238",
+                                "38326",
+                                "38597",
+                                "221209",
+                                "221214",
+                                "38108",
+                            )
+                        )  # clones provisionales de otras versiones
                         and ("_axle" in r.id or r.id.startswith("susp.axle_"))
                         and not any(f"_j{n}_" in r.id + "_" for n in (5, 6, 7))
                         and "nodriver" not in r.id  # el test usa piloto de 70 kg
@@ -1158,7 +1185,7 @@ class TestTractionRuleOnCorpus(unittest.TestCase):
                         r.key
                         for r in catalog().rules.values()
                         if ("_lockc" in r.id or "_openmode" in r.id)
-                        and "_230110" not in r.id
+                        and not _cloned(r.id)
                         and not r.id.endswith("_40340")  # reglas de 40340 + camsoEngine
                     }
                 # G2.16: por eje con doble triángulo medido; dirección con DWB delantero
