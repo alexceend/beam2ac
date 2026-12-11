@@ -96,6 +96,10 @@ def detect_steering_wheel(
             continue
         if len(v) < 3:
             continue
+        # elección manual: el material puede compartirse con piezas lejanas (cabina, salpicadero);
+        # el marco del aro se mide solo con lo que hay alrededor de los ojos
+        if rim_material is not None and 50 <= len(near) < len(v):
+            v = near
         try:
             c, z, _ = rim_frame_points(v)
         except Exception:
@@ -125,6 +129,8 @@ def detect_steering_wheel(
         if ok:
             cands.append(
                 (
+                    # elección manual: primero las mallas con tamaño de aro, luego la distancia habitual
+                    rim_material is not None and r_big > 1.5 * R_MAX,
                     abs(math.dist(c, eyes) - NOMINAL),
                     name,
                     parent,
@@ -142,11 +148,8 @@ def detect_steering_wheel(
             "ninguna malla tiene forma de aro de volante delante de los ojos"
         )
     cands.sort()
-    _, rim, parent, c, z, big_r, thick, hollow = cands[0]
-    if rim_material is not None and big_r > 1.5 * R_MAX:
-        raise ValueError(
-            f"{rim_material!r} mide {big_r:.2f} m de radio: no es un aro de volante (máx. {1.5 * R_MAX:.2f} m)"
-        )
+    # elección manual: nunca se rechaza por el radio (lo decide el usuario)
+    _, _, rim, parent, c, z, big_r, thick, hollow = cands[0]
 
     def inside(q):
         d = [q[i] - c[i] for i in range(3)]
@@ -217,7 +220,7 @@ def detect_steering_wheel(
             "rim_thickness_m": thick,
             "hollow": hollow,
             "candidates": [
-                {"material": x[1], "distance_to_nominal": x[0]} for x in cands
+                {"material": x[2], "distance_to_nominal": x[1]} for x in cands
             ],
             "ignored_partial": ignored,
             "joinable": joinable,

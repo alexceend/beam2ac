@@ -35,10 +35,11 @@ class TestEagleWheel(unittest.TestCase):
     def test_user_choice_overrides_and_is_validated(self) -> None:
         w = detect_steering_wheel(KN5, EYES, "material_93_m_alcantara_inst1_inst_c27b2")
         self.assertEqual(w["detected"]["method"], "elegido por el usuario")
-        with self.assertRaises(ValueError):  # el salpicadero no es un aro
-            detect_steering_wheel(
-                KN5, EYES, "material_87_fixturemat_blackplastic_001_c27b2"
-            )
+        # la elección manual no se rechaza por forma ni por radio: la decide el usuario
+        d = detect_steering_wheel(
+            KN5, EYES, "material_87_fixturemat_blackplastic_001_c27b2"
+        )
+        self.assertEqual(d["detected"]["method"], "elegido por el usuario")
         with self.assertRaises(ValueError):
             detect_steering_wheel(KN5, EYES, "no_existe")
 
