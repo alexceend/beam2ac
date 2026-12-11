@@ -1,0 +1,151 @@
+{
+ "schema": "beam2ac.rule/2",
+ "id": "eng.limiter_combustion_38108",
+ "version": 1,
+ "target": "ac:engine.ini/ENGINE_DATA/LIMITER",
+ "kind": "computed",
+ "transform": {
+  "id": "identity",
+  "params": {},
+  "input_units": {
+   "x": "rpm"
+  },
+  "output_unit": "rpm",
+  "formula": ""
+ },
+ "scope": {
+  "level": "family",
+  "vehicle": "",
+  "variant": "",
+  "family": "automation_export",
+  "conditions": []
+ },
+ "status": "provisional",
+ "inputs": {
+  "x": "ir.engine.speed_ceiling"
+ },
+ "conditions": [
+  {
+   "fact": "ir.engine.device_type",
+   "op": "eq",
+   "value": "combustionEngine"
+  },
+  {
+   "fact": "ir.formats.exporter_version",
+   "op": "in",
+   "value": [
+    "38108"
+   ]
+  },
+  {
+   "fact": "ir.engine.rev_limiter_mode",
+   "op": "eq",
+   "value": "activo"
+  }
+ ],
+ "applies_when": [],
+ "exceptions": [],
+ "incompatible_with": [],
+ "assumptions": [
+  "LIMITER de AC = maxRPM de combustionEngine tras el limitador (revLimiterRPM, por defecto maxRPM = min(maxRPM del JBeam, rpm máx. de la tabla), l. 1957-1971). En AC LIMITER se lee con getInt (motor de AC) y motor de AC corta el gas cuando rpm > LIMITER·limiterMultiplier durante LIMITER_HZ ciclos; BeamNG (rpmDrop) lo corta cuando ω > limiterAV hasta caer revLimiterRPMDrop: mismo umbral, distinta duración del corte (LIMITER_HZ no se traslada)",
+  "clon de eng.limiter_combustion@2: sin validar en el exportador 230110",
+  "clon de eng.limiter_combustion_230110@1: sin validar en el exportador 38108"
+ ],
+ "open_issues": [],
+ "source_doc": [
+  {
+   "type": "code",
+   "path": "src/extract/engine_combustion.py",
+   "locator": "read_combustion_engine",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "src/importers/beamng.py",
+   "locator": "_import_combustion_engine",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "G:/SteamLibrary/steamapps/common/BeamNG.drive/lua/vehicle/powertrain/combustionEngine.lua",
+   "locator": "l. 1955-1989 (maxRPM, hasRevLimiter, revLimiterType/RPM)",
+   "sha256": "c3aa446393cc4af240fb71ddab4880afb857090a97f18d1d89b904e44728a03d",
+   "note": ""
+  }
+ ],
+ "target_doc": [
+  {
+   "type": "doc",
+   "path": "sample_assetto/data/engine.ini",
+   "locator": "comentarios de Kunos",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/assetto_engine_semantics.md",
+   "locator": "[ENGINE_DATA]",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "doc",
+   "path": "docs/research/beamng_to_assetto_engine_mapping.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "output/g210_d_g29_decisions_2026-11-02/acs_ini",
+   "locator": "motor de AC l. 264-313 (LIMITER, LIMITER_HZ)",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "code",
+   "path": "output/g210_d_g29_decisions_2026-11-02/acs_ini",
+   "locator": "motor de AC (limiterOn)",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "evidence": [
+  {
+   "type": "report",
+   "path": "docs/research/g210_d_g29_decisions_2026-11-02.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "output/g210_d_g29_decisions_2026-11-02/siete_200409.md",
+   "locator": "por vehículo",
+   "sha256": "",
+   "note": ""
+  },
+  {
+   "type": "report",
+   "path": "docs/research/exportador_230110_2026-12-10.md",
+   "locator": "",
+   "sha256": "",
+   "note": ""
+  }
+ ],
+ "validations": [],
+ "supersedes": "",
+ "history": [
+  {
+   "date": "2026-12-11",
+   "author": "claude (versiones nuevas del exportador, cobertura provisional)",
+   "action": "create",
+   "reason": "clon de eng.limiter_combustion_230110@1 para el exportador 38108, sin validar",
+   "status_from": "",
+   "status_to": "provisional"
+  }
+ ],
+ "notes": "clon para 38108"
+}

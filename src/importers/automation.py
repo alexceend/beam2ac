@@ -42,7 +42,7 @@ AUTHOR = "Camshaft Software LTD"
 # Versiones del exportador presentes en el corpus de referencia
 # (alcance_automation_2026-11-01.md §3). Una versión nueva se añade aquí y en
 # catalog/families.json a la vez, con evidencia; nunca por comparación numérica.
-KNOWN_EXPORTER_VERSIONS: tuple[str, ...] = ("38022", "40340", "200409", "230110", "180714", "220921", "221019", "221031", "240717", "37238", "38326", "38597")
+KNOWN_EXPORTER_VERSIONS: tuple[str, ...] = ("38022", "40340", "200409", "230110", "180714", "220921", "221019", "221031", "240717", "37238", "38326", "38597", "221209", "221214", "38108")
 
 
 # Firmas de código del corpus: una versión DESCONOCIDA del exportador solo se trata

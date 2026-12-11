@@ -68,6 +68,7 @@ TORQUE_DECLARED_BY_EXPORTER = {
     "221019": "truncado",
     "221031": "truncado",
     "240717": "truncado",
+    "37238": "truncado",  # 33332: 855,7 N·m en 9900 rpm declarado como 855
 }  # 230110: 8/8 réplicas del Trabant; resto: redondeado (±0,5)
 HP_W = 745.69987158227
 
